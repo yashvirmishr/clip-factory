@@ -54,6 +54,9 @@ class PublishResult:
     platform_post_id: str
     url: str = ""
     status: str = "published"
+    # An inbox hand-off is not a post yet. The queue records it as a finished
+    # upload without creating a `posts` row, so it cannot skew performance data.
+    creates_post: bool = True
     raw: dict[str, Any] = field(default_factory=dict)
 
     def as_dict(self) -> dict:
@@ -61,6 +64,7 @@ class PublishResult:
             "platform_post_id": self.platform_post_id,
             "url": self.url,
             "status": self.status,
+            "creates_post": self.creates_post,
             "raw": self.raw,
         }
 

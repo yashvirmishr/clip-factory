@@ -84,7 +84,7 @@ Useful focused runs:
 ./.venv/Scripts/python.exe -m pytest backend/tests/test_render.py -q -m slow
 ./.venv/Scripts/python.exe -m pytest backend/tests/test_learn.py backend/tests/test_personal.py -q
 ./.venv/Scripts/python.exe -m pytest backend/tests/test_analytics.py backend/tests/test_coach.py backend/tests/test_weekly.py -q
-./.venv/Scripts/python.exe -m pytest backend/tests/test_publish_queue.py backend/tests/test_x.py backend/tests/test_youtube.py -q
+./.venv/Scripts/python.exe -m pytest backend/tests/test_publish_queue.py backend/tests/test_youtube.py backend/tests/test_x.py backend/tests/test_tiktok.py backend/tests/test_instagram.py -q
 ```
 
 Performance and pick quality have their own harnesses:
@@ -210,7 +210,7 @@ When changing the pipeline, cover the behaviour that can regress:
 | Weekly schedule and run-now path | `test_weekly.py` |
 | Coach rules, preview, apply and undo | `test_coach.py` |
 | Publish queue, retries and cancel | `test_publish_queue.py`, `test_api_connect.py` |
-| Platform limits and adapters | `test_publish_limits.py`, `test_youtube.py`, `test_x.py` |
+| Platform limits and adapters | `test_publish_limits.py`, `test_youtube.py`, `test_x.py`, `test_tiktok.py`, `test_instagram.py` |
 | OAuth callback and account storage | `test_oauth.py`, `test_accounts.py`, `test_secrets.py` |
 
 Real encodes are slow and environment-sensitive. Keep one marked `slow` integration test rather than making every unit test invoke ffmpeg. Do not mock ffmpeg so heavily that the filter graph is never exercised.

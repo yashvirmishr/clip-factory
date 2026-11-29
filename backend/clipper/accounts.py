@@ -269,18 +269,32 @@ def access_token(account: str, client: httpx.Client | None = None) -> str:
     if tokens is None:
         mark_error(account, "No stored token")
         raise ReconnectRequired(f"Reconnect {record.display_name or record.platform} to continue.")
-    if not tokens.expired():
+    # Instagram long-lived tokens are refreshed with the token itself, and the
+    # exchange only works while the old token is still valid. Refresh a week
+    # early instead of waiting for expiry and losing the account.
+    proactive = bool(
+        record.platform == "instagram"
+        and tokens.expires_at
+        and tokens.expires_at <= time.time() + 7 * 86400
+    )
+    if not tokens.expired() and not proactive:
         return tokens.access_token
     creds = load_provider_client(record.platform)
+    refresh_token = tokens.refresh_token or (
+        tokens.access_token if record.platform == "instagram" else ""
+    )
     try:
         refreshed = oauth.refresh(
             record.platform,
-            tokens.refresh_token,
+            refresh_token,
             creds["client_id"],
             creds["client_secret"],
             client=client,
         )
     except oauth.OAuthError as exc:
+        # A failed early refresh must not invalidate a token that still works.
+        if not tokens.expired():
+            return tokens.access_token
         mark_error(account, str(exc))
         raise ReconnectRequired(f"Reconnect {record.display_name or record.platform}: {exc}") from exc
     save_tokens(account, refreshed)

@@ -546,6 +546,7 @@ export const api = {
     hashtags: string[]
     visibility: string
     made_for_kids: boolean
+    inbox?: boolean
   }) =>
     request<{
       ok: boolean
@@ -568,6 +569,7 @@ export const api = {
     source_id: string
     clip_id: string
     scheduled_at?: number
+    inbox?: boolean
   }) => request<Record<string, unknown>>('/publish', { method: 'POST', body: JSON.stringify(body) }),
 
   retryPublish: (jobId: string) =>

@@ -83,7 +83,7 @@ LIMITS: dict[str, PlatformLimits] = {
         requires_review=True,
         max_posts_per_24h=5,
         allowed_visibility=("public", "friends", "private"),
-        note="Public Direct Post needs an audited app. Before approval, use inbox upload and finish in TikTok.",
+        note="Public Direct Post needs an audited app. Before approval, send to the TikTok inbox and finish there.",
     ),
     "instagram": PlatformLimits(
         platform="instagram",
@@ -99,11 +99,11 @@ LIMITS: dict[str, PlatformLimits] = {
         analytics=True,
         retention=True,
         native_schedule=False,
-        requires_public_url=True,
+        requires_public_url=False,
         requires_review=True,
         max_posts_per_24h=50,
         allowed_visibility=("public",),
-        note="Needs a professional account, a Meta app, and either a public video URL or the Facebook-Login resumable path.",
+        note="Needs a professional account and an approved Meta app. Uploads use the resumable endpoint; a public video URL is optional.",
     ),
     "x": PlatformLimits(
         platform="x",

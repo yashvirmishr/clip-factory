@@ -1,6 +1,7 @@
+from urllib.parse import parse_qs, urlparse
+
 import httpx
 import pytest
-from urllib.parse import parse_qs, urlparse
 
 from clipper.publish import oauth
 
@@ -80,6 +81,21 @@ def test_a_provider_error_is_reported_without_leaking_the_code():
     assert "secret-code" not in str(excinfo.value)
 
 
+def test_instagram_identity_uses_the_instagram_login_graph():
+    fake = FakeClient({
+        "user_id": "17841400000000000",
+        "username": "clipfactory",
+        "account_type": "BUSINESS",
+        "profile_picture_url": "https://cdn.example/avatar.jpg",
+    })
+    identity = oauth.fetch_identity("instagram", "ig-token", client=fake)
+    assert identity["external_id"] == "17841400000000000"
+    assert identity["handle"] == "clipfactory"
+    assert identity["display_name"] == "clipfactory"
+    assert fake.last["url"] == f"{oauth.INSTAGRAM_GRAPH}/me"
+    assert fake.last["headers"]["Authorization"] == "Bearer ig-token"
+
+
 def test_public_x_client_uses_pkce_without_a_secret():
     start = oauth.start("x", "public-client")
     query = parse_qs(urlparse(start.url).query)
@@ -100,12 +116,41 @@ def test_confidential_x_client_uses_basic_auth():
     assert "client_secret" not in fake.last["data"]
 
 
-def test_facebook_mode_uses_fb_exchange_token():
-    fake = FakeClient({"access_token": "long-lived", "token_type": "bearer"})
-    token = oauth.refresh("instagram", "short-lived", "cid", "csecret", client=fake)
+def test_instagram_refreshes_with_its_long_lived_token():
+    fake = FakeClient({"access_token": "long-lived", "token_type": "bearer", "expires_in": 5184000})
+    token = oauth.refresh("instagram", "current-token", "cid", "csecret", client=fake)
     assert token.access_token == "long-lived"
-    assert fake.last["data"]["grant_type"] == "fb_exchange_token"
-    assert fake.last["data"]["fb_exchange_token"] == "short-lived"
+    assert fake.last["url"] == oauth.INSTAGRAM_REFRESH_URL
+    assert fake.last["params"]["grant_type"] == "ig_refresh_token"
+    assert fake.last["params"]["access_token"] == "current-token"
+
+
+def test_instagram_completes_with_a_long_lived_token_exchange():
+    class SequenceClient(FakeClient):
+        def __init__(self):
+            super().__init__({})
+            self.responses = [
+                {"access_token": "short-lived", "user_id": 7, "permissions": "instagram_business_basic"},
+                {"access_token": "long-lived", "token_type": "bearer", "expires_in": 5184000},
+            ]
+
+        def post(self, url, data=None, auth=None):
+            self.last = {"url": url, "data": dict(data or {}), "auth": auth}
+            return httpx.Response(200, json=self.responses.pop(0))
+
+        def get(self, url, params=None, headers=None):
+            self.last = {"url": url, "params": dict(params or {}), "headers": dict(headers or {})}
+            return httpx.Response(200, json=self.responses.pop(0))
+
+    start = oauth.start("instagram", "cid", "secret")
+    query = parse_qs(urlparse(start.url).query)
+    assert "code_challenge" not in query
+    fake = SequenceClient()
+    _started, token = oauth.complete("code-1", start.state, client=fake)
+    assert token.access_token == "long-lived"
+    assert fake.last["url"] == oauth.INSTAGRAM_LONG_TOKEN_URL
+    assert fake.last["params"]["grant_type"] == "ig_exchange_token"
+    assert fake.last["params"]["client_secret"] == "secret"
 
 
 def test_youtube_identity_is_reduced_to_the_fields_we_store():

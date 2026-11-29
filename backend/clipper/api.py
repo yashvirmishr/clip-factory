@@ -146,6 +146,7 @@ class PublishDraftRequest(BaseModel):
     scheduled_at: float = 0.0
     public_url: str = ""
     made_for_kids: bool = False
+    inbox: bool = False
 
 
 class PublishCreateRequest(PublishDraftRequest):
@@ -1641,7 +1642,7 @@ def list_accounts() -> dict:
     for platform, row in publish_limits.LIMITS.items():
         payload = row.as_dict()
         payload["connected"] = accounts.account_count(platform)
-        payload["adapter"] = platform in ("youtube", "x")
+        payload["adapter"] = platform in publish_queue.ADAPTERS
         platforms.append(payload)
     return {
         "accounts": rows,
@@ -1751,7 +1752,7 @@ def account_posts(account_id: str, limit: int = 100) -> dict:
 def publish_platform_limits() -> dict:
     return {
         "platforms": {platform: row.as_dict() for platform, row in publish_limits.LIMITS.items()},
-        "supported": ["youtube", "x"],
+        "supported": list(publish_queue.ADAPTERS),
         "last_verified": "2026-11",
     }
 
@@ -1790,10 +1791,15 @@ def _submit_publish(job_id: str):
 
 @app.post("/api/publish")
 def create_publish(request: PublishCreateRequest) -> dict:
-    if request.platform not in ("youtube", "x"):
+    if request.platform not in publish_queue.ADAPTERS:
         raise HTTPException(
             status_code=400,
             detail=f"{request.platform.title()} publishing is not enabled yet. Use Export & share for now.",
+        )
+    if request.inbox and request.platform != "tiktok":
+        raise HTTPException(
+            status_code=400,
+            detail="Inbox hand-off is only available for TikTok.",
         )
     if not request.media_path:
         raise HTTPException(status_code=400, detail="A rendered media_path is required to publish.")
@@ -1838,6 +1844,7 @@ def create_publish(request: PublishCreateRequest) -> dict:
         "hashtags": list(request.hashtags),
         "visibility": request.visibility,
         "made_for_kids": request.made_for_kids,
+        "inbox": bool(request.inbox),
         "publish_at": scheduled_iso,
         "category_id": "22",
         "duration_s": draft.media.duration,

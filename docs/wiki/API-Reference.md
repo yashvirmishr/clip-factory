@@ -286,7 +286,7 @@ Exports include every ranked clip, not only approved clips. A source without a r
 | POST | `/api/publish/jobs/{id}/cancel` | Cancel a queued upload |
 | GET | `/api/posts` | Published posts recorded locally |
 
-`POST /api/publish` needs `platform` (`youtube` or `x`), `account_id`, `media_path` (the rendered MP4's local path, returned by a render as `path`), `title`, `caption`, `hashtags`, `visibility` and `made_for_kids`. An unsupported platform returns 400; a draft that breaks a platform limit returns 400 with the issue list in `detail`. Validation and upload use the same rules. Reusing an `idempotency_key` returns the existing job instead of uploading twice.
+`POST /api/publish` needs `platform` (`youtube`, `x`, `tiktok` or `instagram`), `account_id`, `media_path` (the rendered MP4's local path, returned by a render as `path`), `title`, `caption`, `hashtags`, `visibility` and `made_for_kids`. Add `inbox: true` for a TikTok inbox hand-off; any other platform rejects it with 400. A draft that breaks a platform limit returns 400 with the issue list in `detail`. Validation and upload use the same rules. Reusing an `idempotency_key` returns the existing job instead of uploading twice.
 
 The queue claims a job before submitting it, retries retryable failures with backoff, resumes interrupted `running` jobs on launch, and runs a due-job scheduler every 20 seconds. `retry` refuses a job that is `running` or `cancelling`, and refuses one that already reached `done` (409 for both): re-publishing needs a new render, not a second copy of the same post.
 
@@ -347,7 +347,7 @@ There is no authentication, user model, project lock, webhook or batch render en
 
 Progress is available two ways — an SSE stream and a poll route — but there is no WebSocket, no server push of anything except job state, and no event history: a stream only reports what happens while it is open.
 
-Only YouTube and X publishing are implemented; the account and limit records for TikTok and Instagram exist, but their upload and analytics adapters are not.
+YouTube, X, TikTok and Instagram have upload and analytics adapters. Live posting still depends on the platform: TikTok Direct Post to a public audience needs an audited app, and Instagram content publishing needs a professional account plus Meta app review. TikTok accepts `inbox: true` to hand the file to the creator's inbox instead of creating a post.
 
 ---
 

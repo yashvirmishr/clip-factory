@@ -24,6 +24,11 @@ interface Platform {
   connected: number
   adapter: boolean
   native_schedule?: boolean
+  direct_post?: boolean
+  inbox_upload?: boolean
+  requires_review?: boolean
+  allowed_visibility?: string[]
+  note?: string
 }
 
 export interface RenderedClip {
@@ -40,11 +45,12 @@ interface Props {
   onNotify: (kind: 'ok' | 'error' | 'info', message: string) => void
 }
 
-const VISIBILITY = [
-  { value: 'private', label: 'Private' },
-  { value: 'unlisted', label: 'Unlisted' },
-  { value: 'public', label: 'Public' },
-]
+const VISIBILITY: Record<string, string> = {
+  private: 'Private',
+  unlisted: 'Unlisted',
+  public: 'Public',
+  friends: 'Friends',
+}
 
 const JOB_TONE: Record<string, string> = {
   queued: 'warn',
@@ -93,6 +99,7 @@ export function PublishPanel({ sourceId, clip, rendered, onNotify }: Props) {
   const [hashtags, setHashtags] = useState('')
   const [visibility, setVisibility] = useState('private')
   const [madeForKids, setMadeForKids] = useState(false)
+  const [inbox, setInbox] = useState(false)
   const [scheduleAt, setScheduleAt] = useState('')
   const [issues, setIssues] = useState<Array<{ code: string; message: string }>>([])
   const [checked, setChecked] = useState(false)
@@ -102,18 +109,20 @@ export function PublishPanel({ sourceId, clip, rendered, onNotify }: Props) {
   const notifyRef = useRef(onNotify)
   notifyRef.current = onNotify
 
-  const supported = platforms.filter(
-    (entry) => entry.adapter && (entry.platform === 'youtube' || entry.platform === 'x'),
-  )
+  const supported = platforms.filter((entry) => entry.adapter)
   const availableAccounts = accounts.filter((entry) => entry.platform === platform)
   const account = availableAccounts.find((entry) => entry.id === accountId) ?? availableAccounts[0] ?? null
   const limits = platforms.find((entry) => entry.platform === platform)
   const mediaPath = rendered?.path ?? ''
   const isYouTube = platform === 'youtube'
-  const platformLabel = limits?.label ?? (isYouTube ? 'YouTube Shorts' : 'X')
-  const bodyOptions = VISIBILITY.filter((option) =>
-    isYouTube ? true : option.value === 'public',
-  )
+  const isTikTok = platform === 'tiktok'
+  const isInstagram = platform === 'instagram'
+  const platformLabel = limits?.label ?? supported[0]?.label ?? 'a platform'
+  const allowedKey = (limits?.allowed_visibility ?? ['public']).join(',')
+  const bodyOptions = allowedKey.split(',').map((value) => ({
+    value,
+    label: VISIBILITY[value] ?? value,
+  }))
 
   const load = useCallback(async () => {
     try {
@@ -123,10 +132,12 @@ export function PublishPanel({ sourceId, clip, rendered, onNotify }: Props) {
       setSecretReady(payload.secret_store?.available !== false)
       setStoreHint(payload.secret_store?.detail ?? '')
       if (!pickedPlatform.current) {
-        const connected = payload.accounts.find(
-          (entry) => entry.platform === 'youtube' || entry.platform === 'x',
+        const enabled = payload.platforms.filter((entry) => entry.adapter)
+        const connected = payload.accounts.find((entry) =>
+          enabled.some((candidate) => candidate.platform === entry.platform),
         )
         if (connected) setPlatform(connected.platform)
+        else if (enabled.length) setPlatform(enabled[0].platform)
       }
     } catch (failure) {
       setError((failure as Error).message)
@@ -165,19 +176,28 @@ export function PublishPanel({ sourceId, clip, rendered, onNotify }: Props) {
   useEffect(() => {
     setTitle(clip.llm?.title || clip.llm?.hook || '')
     setCaption(clip.llm?.hook || '')
-    setHashtags('shorts')
+    setHashtags(platform === 'youtube' ? 'shorts' : '')
     setIssues([])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- platform resets below
   }, [clip.id, clip.llm?.title, clip.llm?.hook])
 
   useEffect(() => {
-    setVisibility(platform === 'x' ? 'public' : 'private')
-    setHashtags(platform === 'x' ? '' : 'shorts')
+    setVisibility(platform === 'youtube' || platform === 'tiktok' ? 'private' : 'public')
+    setHashtags(platform === 'youtube' ? 'shorts' : '')
+    setInbox(false)
     setClientId('')
     setClientSecret('')
     setIssues([])
     setChecked(false)
     setAlsoIds([])
   }, [platform])
+
+  useEffect(() => {
+    const values = allowedKey.split(',').filter(Boolean)
+    setVisibility((current) =>
+      values.includes(current) ? current : (values.includes('private') ? 'private' : values[0] ?? 'public'),
+    )
+  }, [platform, allowedKey])
 
   // Only an upload in flight is worth re-reading; a job scheduled for later
   // gets one timer for its due time instead of a poll every few seconds.
@@ -205,7 +225,11 @@ export function PublishPanel({ sourceId, clip, rendered, onNotify }: Props) {
       setError(
         isYouTube
           ? 'Paste the OAuth client ID from your Google Cloud project first.'
-          : 'Paste the OAuth 2.0 client ID from your X developer app first.',
+          : isTikTok
+            ? 'Paste the client key from your TikTok developer app first.'
+            : isInstagram
+              ? 'Paste the app ID from your Meta app first.'
+              : 'Paste the OAuth 2.0 client ID from your X developer app first.',
       )
       return
     }
@@ -219,7 +243,13 @@ export function PublishPanel({ sourceId, clip, rendered, onNotify }: Props) {
       else window.location.href = start.url
       notifyRef.current(
         'info',
-        isYouTube ? 'Finish the Google consent, then come back here.' : 'Finish the X consent, then come back here.',
+        isYouTube
+          ? 'Finish the Google consent, then come back here.'
+          : isTikTok
+            ? 'Finish the TikTok consent, then come back here.'
+            : isInstagram
+              ? 'Finish the Instagram consent, then come back here.'
+              : 'Finish the X consent, then come back here.',
       )
     } catch (failure) {
       tab?.close()
@@ -243,6 +273,7 @@ export function PublishPanel({ sourceId, clip, rendered, onNotify }: Props) {
         hashtags: splitTags(hashtags),
         visibility,
         made_for_kids: madeForKids,
+        inbox: isTikTok ? inbox : undefined,
       })
       setIssues(payload.issues.map((issue) => ({ code: issue.code, message: issue.remedy || issue.message })))
       setChecked(true)
@@ -257,8 +288,8 @@ export function PublishPanel({ sourceId, clip, rendered, onNotify }: Props) {
 
   const publish = async () => {
     if (!account || !mediaPath) return
-    const when = scheduleAt ? Math.floor(new Date(scheduleAt).getTime() / 1000) : 0
-    if (scheduleAt && (!Number.isFinite(when) || when <= Date.now() / 1000)) {
+    const when = scheduleAt && !inbox ? Math.floor(new Date(scheduleAt).getTime() / 1000) : 0
+    if (!inbox && scheduleAt && (!Number.isFinite(when) || when <= Date.now() / 1000)) {
       setError('Pick a publish time in the future.')
       return
     }
@@ -286,17 +317,20 @@ export function PublishPanel({ sourceId, clip, rendered, onNotify }: Props) {
           source_id: sourceId,
           clip_id: clip.id,
           scheduled_at: when || undefined,
+          inbox: isTikTok ? inbox : undefined,
         })
         queued += 1
       }
       const to = targets.length > 1 ? ` to ${targets.length} accounts` : ''
       notifyRef.current(
         'ok',
-        when && !limits?.native_schedule
-          ? `Scheduled${to}. It uploads at that time while the app is running.`
-          : when
-            ? `Scheduled${to} with the platform. Progress is below.`
-            : `Queued${to} for upload. Progress is below.`,
+        inbox
+          ? `Sending${to} to your TikTok inbox. Finish the post in TikTok.`
+          : when && !limits?.native_schedule
+            ? `Scheduled${to}. It uploads at that time while the app is running.`
+            : when
+              ? `Scheduled${to} with the platform. Progress is below.`
+              : `Queued${to} for upload. Progress is below.`,
       )
       setScheduleAt('')
       setAlsoIds([])
@@ -425,6 +459,16 @@ export function PublishPanel({ sourceId, clip, rendered, onNotify }: Props) {
                   YouTube upload needs your own Google OAuth client. In Google Cloud, create an OAuth
                   client of type <b>Web application</b> and add this exact redirect URI:
                 </>
+              ) : isTikTok ? (
+                <>
+                  TikTok publishing needs your own developer app. Add <b>Content Posting API</b> and
+                  this exact redirect URI:
+                </>
+              ) : isInstagram ? (
+                <>
+                  Instagram publishing uses <b>Instagram Login</b> for professional accounts. Add
+                  this exact redirect URI to your Meta app:
+                </>
               ) : (
                 <>
                   X publishing needs your own developer app. Enable <b>OAuth 2.0</b> with a
@@ -453,9 +497,17 @@ export function PublishPanel({ sourceId, clip, rendered, onNotify }: Props) {
               </span>
             </p>
             <TextField
-              label="Client ID"
+              label={isTikTok ? 'Client key' : isInstagram ? 'App ID' : 'Client ID'}
               value={clientId}
-              placeholder={isYouTube ? '…apps.googleusercontent.com' : 'X OAuth 2.0 client ID'}
+              placeholder={
+                isYouTube
+                  ? '…apps.googleusercontent.com'
+                  : isTikTok
+                    ? 'TikTok developer client key'
+                    : isInstagram
+                      ? 'Meta app ID'
+                      : 'X OAuth 2.0 client ID'
+              }
               onChange={setClientId}
             />
             <TextField
@@ -480,6 +532,30 @@ export function PublishPanel({ sourceId, clip, rendered, onNotify }: Props) {
               </p>
             ) : null}
 
+            {isTikTok ? (
+              <>
+                <Field label="TikTok upload">
+                  <select
+                    aria-label="TikTok upload method"
+                    value={inbox ? 'inbox' : 'direct'}
+                    onChange={(event) => {
+                      const next = event.target.value === 'inbox'
+                      setInbox(next)
+                      if (next) setScheduleAt('')
+                    }}
+                  >
+                    <option value="direct">Direct post</option>
+                    <option value="inbox">Send to TikTok inbox</option>
+                  </select>
+                </Field>
+                <p className="field-hint">
+                  {inbox
+                    ? 'The file lands in your TikTok inbox. Add the caption and post it in TikTok.'
+                    : 'Direct posting needs an audited developer app for a public audience. Before approval, use the inbox instead.'}
+                </p>
+              </>
+            ) : null}
+
             {isYouTube ? (
               <TextField
                 label="Title"
@@ -490,66 +566,80 @@ export function PublishPanel({ sourceId, clip, rendered, onNotify }: Props) {
               />
             ) : null}
 
-            <TextField
-              label={isYouTube ? 'Description' : 'Post text'}
-              value={caption}
-              valueLabel={`${caption.length}/${limits?.caption_limit ?? 280}`}
-              rows={3}
-              maxLength={limits?.caption_limit ?? 280}
-              onChange={setCaption}
-            />
+            {isTikTok && inbox ? (
+              <p className="panel-note">
+                Caption, hashtags and visibility are chosen in TikTok after the upload.
+              </p>
+            ) : (
+              <>
+                <TextField
+                  label={isYouTube ? 'Description' : 'Caption'}
+                  value={caption}
+                  valueLabel={`${caption.length}/${limits?.caption_limit ?? 280}`}
+                  rows={3}
+                  maxLength={limits?.caption_limit ?? 280}
+                  onChange={setCaption}
+                />
 
-            <TextField
-              label="Hashtags"
-              value={hashtags}
-              valueLabel={`${splitTags(hashtags).length}/${limits?.max_hashtags ?? 15}`}
-              placeholder={isYouTube ? 'shorts, highlights' : 'clip, highlight'}
-              onChange={setHashtags}
-            />
+                <TextField
+                  label="Hashtags"
+                  value={hashtags}
+                  valueLabel={`${splitTags(hashtags).length}/${limits?.max_hashtags ?? 15}`}
+                  placeholder={isYouTube ? 'shorts, highlights' : 'clip, highlight'}
+                  onChange={setHashtags}
+                />
 
-            <div className="subtitle-controls">
-              <Field label="Visibility">
-                <select
-                  aria-label="Visibility"
-                  value={visibility}
-                  onChange={(event) => setVisibility(event.target.value)}
-                >
-                  {bodyOptions.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              {isYouTube ? (
-                <Field label="Audience">
-                  <button
-                    type="button"
-                    className="chip"
-                    data-on={madeForKids}
-                    onClick={() => setMadeForKids((value) => !value)}
-                    title="YouTube requires this to be declared"
-                  >
-                    {madeForKids ? 'Made for kids' : 'Not for kids'}
-                  </button>
+                <div className="subtitle-controls">
+                  <Field label="Visibility">
+                    <select
+                      aria-label="Visibility"
+                      value={visibility}
+                      onChange={(event) => setVisibility(event.target.value)}
+                    >
+                      {bodyOptions.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  {isYouTube ? (
+                    <Field label="Audience">
+                      <button
+                        type="button"
+                        className="chip"
+                        data-on={madeForKids}
+                        onClick={() => setMadeForKids((value) => !value)}
+                        title="YouTube requires this to be declared"
+                      >
+                        {madeForKids ? 'Made for kids' : 'Not for kids'}
+                      </button>
+                    </Field>
+                  ) : null}
+                </div>
+
+                <Field label="Schedule (optional)">
+                  <input
+                    type="datetime-local"
+                    aria-label="Scheduled publish time"
+                    value={scheduleAt}
+                    min={localInput(Date.now() + 60_000)}
+                    onChange={(event) => setScheduleAt(event.target.value)}
+                  />
                 </Field>
-              ) : null}
-            </div>
+                {scheduleAt ? (
+                  <p className="field-hint">
+                    {limits?.native_schedule
+                      ? 'The platform holds the upload until this time; it goes up even if the app is closed.'
+                      : 'The app keeps this queued and uploads only while it is running.'}
+                  </p>
+                ) : null}
+              </>
+            )}
 
-            <Field label="Schedule (optional)">
-              <input
-                type="datetime-local"
-                aria-label="Scheduled publish time"
-                value={scheduleAt}
-                min={localInput(Date.now() + 60_000)}
-                onChange={(event) => setScheduleAt(event.target.value)}
-              />
-            </Field>
-            {scheduleAt ? (
+            {isInstagram && limits?.requires_review ? (
               <p className="field-hint">
-                {limits?.native_schedule
-                  ? 'The platform holds the upload until this time; it goes up even if the app is closed.'
-                  : 'The app keeps this queued and uploads only while it is running.'}
+                Instagram posts are public. The Meta app must be approved for content publishing.
               </p>
             ) : null}
 
@@ -565,10 +655,14 @@ export function PublishPanel({ sourceId, clip, rendered, onNotify }: Props) {
               type="button"
               className="btn primary block"
               onClick={() => void publish()}
-              disabled={busy || !secretReady || !mediaPath || !(isYouTube ? title : caption).trim()}
+              disabled={busy || !secretReady || !mediaPath || (isYouTube && !title.trim())}
             >
               {busy ? <Spinner label="" /> : <Icon name="upload" size={14} />}
-              {scheduleAt ? `Schedule for ${platformLabel}` : `Queue upload to ${platformLabel}`}
+              {inbox
+                ? 'Send to TikTok inbox'
+                : scheduleAt
+                  ? `Schedule for ${platformLabel}`
+                  : `Queue upload to ${platformLabel}`}
             </button>
             <p className="field-hint">
               {mediaPath
@@ -596,10 +690,12 @@ export function PublishPanel({ sourceId, clip, rendered, onNotify }: Props) {
             <span className="label">Recent uploads</span>
             {jobs.map((job) => {
               const status = String(job.status ?? '')
+              const stage = String(job.stage ?? '')
+              const label = status === 'done' && stage && stage !== 'done' ? `${status} · ${stage}` : status
               return (
                 <div className="bake-row" key={String(job.id)}>
                   <span className="bake-name">
-                    {String(job.platform ?? 'youtube')} · {status}
+                    {String(job.platform ?? 'youtube')} · {label}
                     {job.error ? ` · ${String(job.error).slice(0, 60)}` : ''}
                   </span>
                   <span className={`pill ${JOB_TONE[status] ?? ''}`}>

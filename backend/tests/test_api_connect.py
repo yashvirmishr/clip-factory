@@ -194,6 +194,74 @@ def test_publish_snapshots_the_clip_features_for_the_personal_model(clean_db, mo
         assert metadata["llm"]["score"] == 81
 
 
+def test_publish_limits_and_adapters_expose_every_platform(clean_db):
+    with TestClient(api.app) as client:
+        listing = client.get("/api/accounts").json()
+        assert {row["platform"] for row in listing["platforms"]} == {"youtube", "x", "tiktok", "instagram"}
+        assert all(row["adapter"] for row in listing["platforms"])
+        limits = client.get("/api/publish/limits").json()
+        assert set(limits["supported"]) == {"youtube", "x", "tiktok", "instagram"}
+        assert limits["platforms"]["tiktok"]["inbox_upload"] is True
+        assert limits["platforms"]["instagram"]["requires_public_url"] is False
+
+
+def test_tiktok_inbox_publish_is_recorded_and_not_scheduled(clean_db, monkeypatch, tmp_path):
+    account = connect("tiktok")
+    media = tmp_path / "clip.mp4"
+    media.write_bytes(b"not really a video")
+    monkeypatch.setattr(api, "_submit_publish", lambda job_id: None)
+    with TestClient(api.app) as client:
+        response = client.post("/api/publish", json={
+            "platform": "tiktok",
+            "account_id": account.id,
+            "media_path": str(media),
+            "media": {"duration": 30, "width": 1080, "height": 1920, "size_bytes": 18, "has_audio": True, "format": "mp4"},
+            "caption": "A test clip",
+            "visibility": "private",
+            "inbox": True,
+        })
+        assert response.status_code == 200, response.text
+        job = response.json()
+        assert job["platform"] == "tiktok"
+        assert job["metadata"]["inbox"] is True
+
+
+def test_instagram_publish_is_accepted(clean_db, monkeypatch, tmp_path):
+    account = connect("instagram")
+    media = tmp_path / "clip.mp4"
+    media.write_bytes(b"not really a video")
+    monkeypatch.setattr(api, "_submit_publish", lambda job_id: None)
+    with TestClient(api.app) as client:
+        response = client.post("/api/publish", json={
+            "platform": "instagram",
+            "account_id": account.id,
+            "media_path": str(media),
+            "media": {"duration": 30, "width": 1080, "height": 1920, "size_bytes": 18, "has_audio": True, "format": "mp4"},
+            "caption": "A reel",
+            "visibility": "public",
+        })
+        assert response.status_code == 200, response.text
+        assert response.json()["metadata"]["inbox"] is False
+
+
+def test_inbox_is_only_for_tiktok(clean_db, tmp_path):
+    account = connect("x")
+    media = tmp_path / "clip.mp4"
+    media.write_bytes(b"x")
+    with TestClient(api.app) as client:
+        response = client.post("/api/publish", json={
+            "platform": "x",
+            "account_id": account.id,
+            "media_path": str(media),
+            "media": {"duration": 30, "width": 1080, "height": 1920, "size_bytes": 1, "has_audio": True, "format": "mp4"},
+            "caption": "A test clip",
+            "visibility": "public",
+            "inbox": True,
+        })
+        assert response.status_code == 400
+        assert "TikTok" in response.json()["detail"]
+
+
 def test_publish_rejects_a_mismatched_account(clean_db, tmp_path):
     account = connect("youtube")
     media = tmp_path / "clip.mp4"

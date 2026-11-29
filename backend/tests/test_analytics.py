@@ -121,9 +121,11 @@ def test_baseline_explains_its_sample(clean_db):
     assert base["median_composite"] > 0
 
 
-def test_unsupported_platform_is_honest():
+def test_every_publishing_platform_has_an_analytics_adapter():
+    assert type(analytics.adapter_for_analytics("tiktok")).__name__ == "TikTokAdapter"
+    assert type(analytics.adapter_for_analytics("instagram")).__name__ == "InstagramAdapter"
     with pytest.raises(Exception, match="not enabled"):
-        analytics.adapter_for_analytics("tiktok")
+        analytics.adapter_for_analytics("threads")
 
 
 def test_hashtags_are_extracted_without_duplicates():

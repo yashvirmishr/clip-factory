@@ -69,7 +69,7 @@ Stop and resume any time; progress is saved. The tour is also under
 | Auto reframe: per-shot 9:16 crop from motion + skin; optional face model installable in Models | working |
 | Trim in/out with transcript, captions and gates kept in sync | working |
 | Feedback loop: decision log → taste re-ranker → few-shot memory → style profile | working |
-| Connected accounts: YouTube/X OAuth, OS credential store, post + engagement sync | working |
+| Connected accounts: YouTube/X/TikTok/Instagram OAuth, OS credential store, post + engagement sync | working |
 | Weekly learning: engagement-rate labels, gated personal model, promote/rollback | working |
 | Coach: evidence-backed clip suggestions with preview, apply and undo | working |
 | Hardware probe + tier advisory + model recommendations | working |
@@ -79,7 +79,7 @@ Stop and resume any time; progress is saved. The tour is also under
 | ASS/libass caption burn + vertical 1080x1920 render via ffmpeg | working |
 | Hardware encoder probing (AMF/NVENC used only when a test encode passes) | working |
 | Editor handoff: OTIO, FCP7 XML, FCP X XML, CMX 3600 EDL, SRT/VTT, bake-to-MP4s, zip bundle | working |
-| Publishing: YouTube/X upload with your own OAuth client, durable queue, retry, cancel | working |
+| Publishing: YouTube/X/TikTok/Instagram upload with your own OAuth client, durable queue, retry, cancel | working |
 | Gold-set pick-quality harness + CI regression gate (shipped demo) | working |
 | MIT license | working (see [LICENSE](LICENSE)) |
 | Code signing, bundled ffmpeg/whisper, auto-update, real-VOD gold sets | **not yet built** |
@@ -608,7 +608,7 @@ backend/clipper/
   coach.py                evidence-backed suggestions: preview, apply, undo
   weekly.py               daemon that syncs, relabels and retrains once a week
   accounts.py             OAuth accounts, credential-store tokens, remote revoke
-  publish/                limits, draft checks, durable queue, youtube + x adapters
+  publish/                limits, draft checks, durable queue, four platform adapters
   hw/                     (hardware.py) probe, tier advisory, model manifest
   rt/                     peak-RSS sampling used by scripts/perf.py
 scripts/perf.py           measured resource report

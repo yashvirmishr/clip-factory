@@ -92,8 +92,8 @@ the inspector becomes a drawer over the stage so the reel keeps its width;
 ## Publish
 
 The **Queue** tab lists upload jobs with state, attempts, age and retry; it
-refreshes itself while a job is in flight. **Accounts** connects YouTube and X
-and shows measured posts. **Performance** holds the re-ranker's growth,
+refreshes itself while a job is in flight. **Accounts** connects YouTube, X,
+TikTok and Instagram and shows measured posts. **Performance** holds the re-ranker's growth,
 warnings, clip quality and the local learning dataset. See
 [Publishing](Publishing.md) and [Learning from your posts](Learning.md).
 

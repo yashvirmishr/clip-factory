@@ -4,7 +4,7 @@ Clip Factory can learn from what actually happened after you published. The loop
 
 ## Connect the accounts you publish from
 
-Open **Project → Accounts**. YouTube and X are the platforms with both an upload adapter and an analytics adapter today.
+Open **Project → Accounts**. YouTube, X, TikTok and Instagram all have both an upload adapter and an analytics adapter. TikTok and Instagram still need their platform app review before live posting or analytics work for arbitrary accounts.
 
 | Platform | What is pulled |
 |---|---|
@@ -95,7 +95,7 @@ Suggestions are rules over observable evidence, not an LLM guessing at quality. 
 - It does not train on other people's accounts, and it does not upload the ranking model anywhere.
 - It does not promise that a higher score means more views. The model predicts your observed engagement; that is a local correlation, not a virality forecast.
 - It does not post without the Publish area's explicit **Queue upload** action, and it does not schedule posts.
-- It does not learn from TikTok or Instagram yet; those analytics adapters are not enabled.
+- It only learns from posts the connected platforms return; an unaudited TikTok or Instagram app may return nothing until its permissions are approved.
 
 ---
 

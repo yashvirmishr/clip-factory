@@ -33,7 +33,7 @@ built-in rules, or a local model runner if one is set.
 **Export bundle** — a folder of clips, captions and a timeline file for another
 editor.
 
-**Connected account** — a YouTube or X account you authorised once, so Clip
+**Connected account** — a YouTube, X, TikTok or Instagram account you authorised once, so Clip
 Factory can read its posts and, if you ask, publish. The token lives in the
 operating system's credential store, not in the database.
 

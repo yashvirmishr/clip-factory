@@ -197,6 +197,32 @@ def test_missing_account_is_rejected_before_a_row_is_written(clean_db, tmp_path)
         )
 
 
+def test_inbox_handoff_finishes_without_creating_a_post(clean_db, tmp_path):
+    account = accounts.connect_account(
+        "tiktok",
+        oauth.TokenBundle(access_token="token", expires_at=time.time() + 3600),
+        "client-key",
+        "client-secret",
+        identity={"external_id": "open1", "display_name": "TikTok"},
+    )
+    job = queue.enqueue(
+        platform="tiktok",
+        account_id=account.id,
+        media_path=file(tmp_path),
+        metadata={"inbox": True, "media": {"duration": 30, "size_bytes": 5}},
+    )
+    queue.claim(job["id"])
+    done = queue.mark_done(
+        job["id"],
+        PublishResult(platform_post_id="pub1", status="inbox", creates_post=False),
+    )
+    assert done["status"] == "done"
+    assert done["stage"] == "inbox"
+    with db.connect() as conn:
+        count = conn.execute("SELECT COUNT(*) AS n FROM posts").fetchone()["n"]
+    assert count == 0
+
+
 def test_mark_done_is_idempotent_for_the_same_platform_post(clean_db, tmp_path, monkeypatch):
     account = connect()
     job = enqueue(tmp_path, account)

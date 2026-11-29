@@ -54,10 +54,11 @@ def test_tiktok_review_and_schedule_are_warnings():
     assert "app_queue" in codes
 
 
-def test_instagram_requires_a_public_url_as_a_warning():
+def test_instagram_uses_resumable_upload_without_a_public_url():
     result = validate(PublishDraft(platform="instagram", media=media(duration=5), visibility="public"))
     assert result.ok
-    assert any(issue.code == "public_url" for issue in result.issues)
+    assert not any(issue.code == "public_url" for issue in result.issues)
+    assert any(issue.code == "review" for issue in result.issues)
 
 
 def test_unknown_platform_is_an_explicit_key_error():

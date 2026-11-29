@@ -13,7 +13,7 @@ Only one background job runs at a time. Rendering is queued behind an analysis a
 
 ## The render
 
-Open **Output** in the Inspector. The render section shows the delivery size, a caption preset, a framing strategy and the encoder once a render exists. Once a file is rendered, the same tab carries the **Publish** section for sending it to YouTube or X; see [Publishing](Publishing.md).
+Open **Output** in the Inspector. The render section shows the delivery size, a caption preset, a framing strategy and the encoder once a render exists. Once a file is rendered, the same tab carries the **Publish** section for sending it to YouTube, X, TikTok or Instagram; see [Publishing](Publishing.md).
 
 ### Caption presets
 

@@ -26,16 +26,34 @@ interface Props {
   onNotify: (kind: 'ok' | 'error' | 'info', message: string) => void
 }
 
-const SETUP: Record<string, { name: string; hint: string; docs: string }> = {
+const SETUP: Record<string, { name: string; hint: string; docs: string; idLabel: string; idPlaceholder: string }> = {
   youtube: {
     name: 'YouTube',
     hint: 'Google Cloud → APIs & Services → Credentials → OAuth client (Web application). Add the callback below.',
     docs: 'https://developers.google.com/youtube/v3/guides/authentication',
+    idLabel: 'Client ID',
+    idPlaceholder: 'OAuth client ID',
   },
   x: {
     name: 'X',
     hint: 'X developer portal → your app → User authentication settings → OAuth 2.0 (confidential client). Add the callback below.',
     docs: 'https://docs.x.com/x-api/fundamentals/authentication',
+    idLabel: 'Client ID',
+    idPlaceholder: 'OAuth client ID',
+  },
+  tiktok: {
+    name: 'TikTok',
+    hint: 'TikTok developer portal → Login Kit + Content Posting API. Direct Post needs an audited app; the inbox path works before approval.',
+    docs: 'https://developers.tiktok.com/doc/content-posting-api-get-started',
+    idLabel: 'Client key',
+    idPlaceholder: 'TikTok developer client key',
+  },
+  instagram: {
+    name: 'Instagram',
+    hint: 'Meta app → Instagram API with Instagram Login → Instagram Business permissions. The account must be professional; publishing needs app review.',
+    docs: 'https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login',
+    idLabel: 'App ID',
+    idPlaceholder: 'Meta app ID',
   },
 }
 
@@ -136,7 +154,7 @@ export function AccountsPanel({ onNotify }: Props) {
 
   const connect = async () => {
     if (!clientId.trim()) {
-      setError(`Paste the ${labelFor(connectPlatform)} OAuth client ID first.`)
+      setError(`Paste the ${setup?.idLabel ?? 'OAuth client ID'} for ${labelFor(connectPlatform)} first.`)
       return
     }
     setBusy('connect')
@@ -292,7 +310,7 @@ export function AccountsPanel({ onNotify }: Props) {
               </div>
             </Field>
             <p className="field-hint">{setup.hint}</p>
-            <TextField label="Client ID" value={clientId} onChange={setClientId} placeholder="OAuth client ID" />
+            <TextField label={setup.idLabel} value={clientId} onChange={setClientId} placeholder={setup.idPlaceholder} />
             <TextField
               label="Client secret"
               type="password"
@@ -305,7 +323,7 @@ export function AccountsPanel({ onNotify }: Props) {
               Connect {setup.name}
             </button>
             <p className="field-hint">
-              TikTok and Instagram are not listed yet: both require an approved developer app and platform review before an account can be read or published. Nothing connects silently.
+TikTok and Instagram are supported, but live access is gated by their reviews. TikTok Direct Post to a public audience needs an audited app; Instagram needs a professional account and Meta app review. Nothing connects silently.
             </p>
           </div>
         </section>

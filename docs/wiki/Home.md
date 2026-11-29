@@ -20,7 +20,7 @@ It ingests a VOD, finds sentence-bounded moments, rejects the obvious failures, 
 | [The Workspace](The-Workspace.md) | Areas, rail, tabs, inspector, shortcuts and themes |
 | [Reviewing Clips](Reviewing-Clips.md) | Read the reel, approve or reject, edit hooks and trims |
 | [Rendering and Export](Rendering-and-Export.md) | Captions, framing, MP4 output and NLE handoff |
-| [Publishing](Publishing.md) | Upload to YouTube or X with your own developer app |
+| [Publishing](Publishing.md) | Upload to YouTube, X, TikTok or Instagram with your own developer app |
 | [Learning from your posts](Learning.md) | Connected accounts, engagement labels, the weekly model and coach |
 | [Themes](Themes.md) | The theme atelier, built-in themes and authoring |
 | [Architecture](Architecture.md) | How the frontend, API and pipeline fit together |
@@ -39,7 +39,7 @@ It ingests a VOD, finds sentence-bounded moments, rejects the obvious failures, 
 5. **Check the monitor.** Captions, 9:16 guides, loop and frame stepping sit in one transport.
 6. **Render.** Pick a caption preset and framing mode. The MP4 is written locally.
 7. **Hand off.** Bake finished MP4s, or export a bundle with OTIO, FCP7 XML, FCP X XML and SRT/VTT captions.
-8. **Publish, then learn.** Queue the render to YouTube or X from the Output tab, then let **Publish → Accounts** sync how it did.
+8. **Publish, then learn.** Queue the render to YouTube, X, TikTok or Instagram from the Output tab, then let **Publish → Accounts** sync how it did.
 
 ## What is in the box
 
@@ -51,7 +51,7 @@ It ingests a VOD, finds sentence-bounded moments, rejects the obvious failures, 
 | Monitor | Source preview, caption overlay, hook overlay, 9:16 guides, loop, frame and second stepping |
 | Finish | Twelve caption presets with per-clip overrides, three framing strategies, optional face tracking, libass burn-in, -14 LUFS mix, 1080 × 1920 MP4 |
 | Handoff | Zip bundle, OTIO, FCP7 XML, FCP X XML, EDL, SRT/VTT; bake to MP4s; media referenced by absolute path |
-| Publish | Direct YouTube or X upload from a rendered MP4, durable retry queue, bring-your-own OAuth client |
+| Publish | Direct upload from a rendered MP4 to YouTube, X, TikTok or Instagram, durable retry queue, bring-your-own OAuth client |
 | Learning | Local decision log and taste re-ranker, connected-account engagement analytics, gated weekly personal model, evidence-based coach suggestions |
 | Interface | Library / Clips / Publish areas, one header per area, resizable floating inspector, command palette, context menus, six built-in themes |
 | Distribution | One-command Windows setup from a checkout; unsigned per-user NSIS installer that bundles Python and the built UI |

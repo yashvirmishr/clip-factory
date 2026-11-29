@@ -16,11 +16,14 @@ from typing import Any, Callable
 from .. import accounts, db
 from ..domain import stable_id
 from .base import PublishError, PublishResult, UploadRequest
+from .instagram import InstagramAdapter
 from .limits import MediaInfo, probe_media
+from .tiktok import TikTokAdapter
 from .x import XAdapter
 from .youtube import YouTubeAdapter
 
 Progress = Callable[[str, float, str], None]
+ADAPTERS: tuple[str, ...] = ("youtube", "x", "tiktok", "instagram")
 
 
 class PublishCancelled(RuntimeError):
@@ -228,13 +231,17 @@ def mark_done(job_id: str, result: PublishResult) -> dict:
         if not isinstance(llm, dict):
             llm = {}
         coverage = "full" if features else "none"
+        stage = "done" if result.creates_post else (result.status or "inbox")
         conn.execute(
             """
             UPDATE publish_jobs SET status=?, stage=?, progress=1, platform_post_id=?,
                 post_url=?, error=?, error_code=?, updated_at=? WHERE id=?
             """,
-            ("done", "done", result.platform_post_id, result.url, "", "", now, job_id),
+            ("done", stage, result.platform_post_id, result.url, "", "", now, job_id),
         )
+        if not result.creates_post:
+            row = conn.execute("SELECT * FROM publish_jobs WHERE id=?", (job_id,)).fetchone()
+            return _row_to_job(row)
         post_id = _post_id(row["account_id"], result.platform_post_id)
         conn.execute(
             """
@@ -340,6 +347,10 @@ def adapter_for(platform: str):
         return YouTubeAdapter()
     if platform == "x":
         return XAdapter()
+    if platform == "tiktok":
+        return TikTokAdapter()
+    if platform == "instagram":
+        return InstagramAdapter()
     raise PublishError(
         f"{platform.title()} publishing is not enabled yet. Use Export & share for now.",
         code="adapter_unavailable",

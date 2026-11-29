@@ -76,7 +76,7 @@ EDL is the lowest-fidelity handoff: cuts and comments, no complex reframing, tra
 
 Timecode is non-drop-frame. There is no drop-frame option, which matters for 29.97 and 59.94 workflows that expect it.
 
-There is no direct upload to TikTok or Instagram; only YouTube and X publishing are implemented, and both need your own OAuth client and a platform account that allows the requested scopes. Everything else produces local files. There is no scheduling calendar, no cross-posting in one action and no hosted OAuth callback.
+Publishing supports YouTube, X, TikTok and Instagram, and each needs your own OAuth client plus a platform account that allows the requested scopes. TikTok Direct Post to a public audience needs an audited app (use the inbox path before approval), and Instagram needs a professional account plus Meta app review. There is no scheduling calendar, no cross-posting in one action and no hosted OAuth callback.
 
 ## Learning and coaching
 

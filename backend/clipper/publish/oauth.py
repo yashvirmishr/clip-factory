@@ -1,8 +1,9 @@
 """OAuth 2.0 helpers for the four publishing platforms.
 
-This module deliberately uses the authorization-code flow with PKCE and a
-loopback callback instead of an SDK. The desktop app owns the browser hand-off;
-the backend only exchanges codes and stores tokens in the OS credential store.
+This module deliberately uses the authorization-code flow with PKCE where the
+provider supports it and a loopback callback instead of an SDK. The desktop app
+owns the browser hand-off; the backend only exchanges codes and stores tokens in
+the OS credential store.
 """
 
 from __future__ import annotations
@@ -19,6 +20,10 @@ from urllib.parse import urlencode
 import httpx
 
 META_VERSION = "v23.0"
+INSTAGRAM_GRAPH = f"https://graph.instagram.com/{META_VERSION}"
+INSTAGRAM_TOKEN_URL = "https://api.instagram.com/oauth/access_token"
+INSTAGRAM_LONG_TOKEN_URL = "https://graph.instagram.com/access_token"
+INSTAGRAM_REFRESH_URL = "https://graph.instagram.com/refresh_access_token"
 CALLBACK_PATH = "/api/connections/callback"
 
 
@@ -58,7 +63,7 @@ class OAuthProvider:
     client_auth: str = "post"  # post | basic_if_secret
     pkce: bool = True
     manual_callback: bool = False
-    refresh_mode: str = "refresh_token"  # refresh_token | fb_exchange_token | none
+    refresh_mode: str = "refresh_token"  # refresh_token | fb_exchange_token | ig_refresh_token | none
     extra_auth: dict[str, str] = field(default_factory=dict)
 
 
@@ -88,7 +93,13 @@ PROVIDERS: dict[str, OAuthProvider] = {
         label="TikTok",
         authorize_url="https://www.tiktok.com/v2/auth/authorize/",
         token_url="https://open.tiktokapis.com/v2/oauth/token/",
-        scopes=("user.info.basic", "video.upload", "video.list"),
+        scopes=(
+            "user.info.basic",
+            "user.info.stats",
+            "video.upload",
+            "video.publish",
+            "video.list",
+        ),
         scope_separator=",",
         client_id_param="client_key",
         manual_callback=True,
@@ -96,18 +107,17 @@ PROVIDERS: dict[str, OAuthProvider] = {
     "instagram": OAuthProvider(
         name="instagram",
         label="Instagram",
-        authorize_url=f"https://www.facebook.com/{META_VERSION}/dialog/oauth",
-        token_url=f"https://graph.facebook.com/{META_VERSION}/oauth/access_token",
+        authorize_url="https://www.instagram.com/oauth/authorize",
+        token_url=INSTAGRAM_TOKEN_URL,
         scopes=(
-            "instagram_basic",
-            "instagram_content_publish",
-            "instagram_manage_insights",
-            "pages_show_list",
-            "pages_read_engagement",
+            "instagram_business_basic",
+            "instagram_business_content_publish",
+            "instagram_business_manage_insights",
         ),
         scope_separator=",",
+        pkce=False,
         manual_callback=True,
-        refresh_mode="fb_exchange_token",
+        refresh_mode="ig_refresh_token",
     ),
 }
 
@@ -290,6 +300,11 @@ def _error_message(response: httpx.Response) -> tuple[str, str]:
         if error:
             description = data.get("error_description") or data.get("error_message") or ""
             return f"{error}: {description}".strip(": "), str(error)
+        # Instagram's token endpoints use a flat error shape instead of the
+        # Graph API's nested {"error": {...}} object.
+        if data.get("error_message"):
+            code = str(data.get("code") or data.get("error_type") or "")
+            return str(data["error_message"]), code
     return f"OAuth request failed ({response.status_code})", ""
 
 
@@ -332,6 +347,37 @@ def _request_token(
     return TokenBundle.from_response(body)
 
 
+def _instagram_long_token(
+    short: TokenBundle,
+    client_secret: str,
+    client: httpx.Client,
+) -> TokenBundle:
+    """Trade the one-hour login token for Instagram's 60-day token."""
+    if not client_secret:
+        raise OAuthError("Instagram needs the app secret to finish connecting.")
+    response = client.get(
+        INSTAGRAM_LONG_TOKEN_URL,
+        params={
+            "grant_type": "ig_exchange_token",
+            "client_secret": client_secret,
+            "access_token": short.access_token,
+        },
+    )
+    if response.status_code >= 400:
+        message, code = _error_message(response)
+        raise OAuthError(message, code=code, status=response.status_code)
+    try:
+        body = response.json()
+    except Exception as exc:  # noqa: BLE001
+        raise OAuthError("Instagram returned a non-JSON token response.") from exc
+    if not isinstance(body, dict):
+        raise OAuthError("Instagram returned an unexpected token response.")
+    token = TokenBundle.from_response(body)
+    token.scopes = short.scopes
+    token.raw = {**short.raw, **token.raw}
+    return token
+
+
 def complete(
     code: str,
     state: str,
@@ -352,7 +398,17 @@ def complete(
         data["client_id"] = item.client_id
     if item.client_secret:
         data["client_secret"] = item.client_secret
-    token = _request_token(cfg, data, item.client_id, item.client_secret, client)
+    if item.platform == "instagram":
+        owned = client is None
+        client = client or httpx.Client(timeout=30.0)
+        try:
+            short = _request_token(cfg, data, item.client_id, item.client_secret, client)
+            token = _instagram_long_token(short, item.client_secret, client)
+        finally:
+            if owned:
+                client.close()
+    else:
+        token = _request_token(cfg, data, item.client_id, item.client_secret, client)
     start = AuthStart(
         platform=item.platform,
         url="",
@@ -375,6 +431,27 @@ def refresh(
         raise OAuthError(f"{cfg.label} does not support token refresh; reconnect the account.")
     if not refresh_token:
         raise OAuthError(f"{cfg.label} needs a reconnect: no refresh token was stored.")
+    if cfg.refresh_mode == "ig_refresh_token":
+        owned = client is None
+        client = client or httpx.Client(timeout=30.0)
+        try:
+            response = client.get(
+                INSTAGRAM_REFRESH_URL,
+                params={"grant_type": "ig_refresh_token", "access_token": refresh_token},
+            )
+        finally:
+            if owned:
+                client.close()
+        if response.status_code >= 400:
+            message, code = _error_message(response)
+            raise OAuthError(message, code=code, status=response.status_code)
+        try:
+            body = response.json()
+        except Exception as exc:  # noqa: BLE001
+            raise OAuthError("Instagram returned a non-JSON token response.") from exc
+        if not isinstance(body, dict):
+            raise OAuthError("Instagram returned an unexpected token response.")
+        return TokenBundle.from_response(body)
     if cfg.refresh_mode == "fb_exchange_token":
         data = {"grant_type": "fb_exchange_token", "fb_exchange_token": refresh_token}
     else:
@@ -486,28 +563,22 @@ def fetch_identity(
                 "avatar_url": str(data.get("avatar_url", "") or ""),
             }
         if platform == "instagram":
-            response = client.get(
-                f"https://graph.facebook.com/{META_VERSION}/me/accounts",
-                params={
-                    "fields": "id,name,instagram_business_account{id,username,profile_picture_url}",
-                    "access_token": token,
-                },
+            body = _get(
+                client,
+                f"{INSTAGRAM_GRAPH}/me",
+                token,
+                {"fields": "user_id,username,account_type,profile_picture_url"},
             )
-            if response.status_code >= 400:
-                message, code = _error_message(response)
-                raise OAuthError(message, code=code, status=response.status_code)
-            body = response.json()
-            for page in body.get("data", []) if isinstance(body, dict) else []:
-                ig = page.get("instagram_business_account") or {}
-                if ig.get("id"):
-                    return {
-                        "external_id": str(ig.get("id", "")),
-                        "handle": str(ig.get("username", "") or ""),
-                        "display_name": str(ig.get("username", "") or "Instagram account"),
-                        "avatar_url": str(ig.get("profile_picture_url", "") or ""),
-                        "page_id": str(page.get("id", "") or ""),
-                    }
-            raise OAuthError("No Instagram professional account is linked to a Facebook Page.")
+            user_id = str(body.get("user_id") or body.get("id") or "")
+            if not user_id:
+                raise OAuthError("Instagram did not return a professional account identity.")
+            username = str(body.get("username", "") or "")
+            return {
+                "external_id": user_id,
+                "handle": username,
+                "display_name": username or "Instagram account",
+                "avatar_url": str(body.get("profile_picture_url", "") or ""),
+            }
         raise OAuthError(f"Identity lookup is not implemented for {platform}.")
     finally:
         if owned:

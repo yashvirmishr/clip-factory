@@ -344,10 +344,16 @@ def adapter_for_analytics(platform: str):
         from .publish.x import XAdapter
 
         return XAdapter()
+    if platform == "tiktok":
+        from .publish.tiktok import TikTokAdapter
+
+        return TikTokAdapter()
+    if platform == "instagram":
+        from .publish.instagram import InstagramAdapter
+
+        return InstagramAdapter()
     raise PublishError(
-        f"{limits_for(platform).label} analytics is not enabled yet. "
-        "Connect YouTube or X for the personal loop today; TikTok and Instagram "
-        "need approved developer apps first.",
+        f"{platform.title()} analytics is not enabled yet.",
         code="analytics_unavailable",
     )
 
