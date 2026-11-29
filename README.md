@@ -82,7 +82,7 @@ Stop and resume any time; progress is saved. The tour is also under
 | Publishing: YouTube/X/TikTok/Instagram upload with your own OAuth client, durable queue, retry, cancel | working |
 | Gold-set pick-quality harness + CI regression gate (shipped demo) + local real-VOD excerpt | working |
 | MIT license | working (see [LICENSE](LICENSE)) |
-| Code signing, bundled ffmpeg/whisper, auto-update, full two-hour real-VOD gold sets | **not yet built** |
+| Code signing, bundled ffmpeg/whisper, auto-update, full two-hour real-VOD gold labels | **not yet built** |
 
 The reel now leaves the app: one zip carries an OTIO timeline, an FCP7 XML, an
 EDL, per-clip SRT captions and a manifest, all with timecodes from the same
@@ -358,6 +358,20 @@ download and run steps. The extra minute at the head puts every label past the
 That is a small sample, not a claim about a two-hour stream: the excerpt has
 four postable picks and the reel found all four. It does show the labels can be
 applied to real footage without the synthetic fixture's regular scene cuts.
+
+A full two-hour run now exists for **performance**, not quality: 7198.7 s of the
+same VOD, 834 windows, 7 clips, 273.6 s end-to-end on the reference laptop, with
+a separate 1010 MB peak for the whisper.cpp child. The full command and stage
+table are in [docs/perf-baseline.md](docs/perf-baseline.md).
+
+It is not a gold set. The four labels still cover only the eleven-minute
+excerpt, and the full run selects **none** of those four beats. The transcripts
+are readable but the long-file whisper pass collapses timestamps: several
+different utterances share the same start, and "left me no choice" is recorded
+at 6378 s instead of its real 6460 s. The picker then cuts the wrong moments.
+The 100% reel score on that run is the structural scorecard, not evidence that
+the picks are good. Chunked ASR with per-chunk time offsets is the next fix; until
+then, treat the two-hour number as a capacity measurement, not a quality result.
 
 The scoring rules are deliberate:
 

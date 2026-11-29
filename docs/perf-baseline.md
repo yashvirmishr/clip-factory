@@ -79,9 +79,57 @@ A separate sample of that child during the same excerpt peaked at **459 MB**, so
 the effective ASR-stage peak is about 459 MB, still inside the 1400 MB budget.
 The parent's 92 MB is not the whole pipeline's footprint.
 
-This is one eleven-minute excerpt, not a two-hour stream. It does not claim the
-same rate for a full VOD, where silence, music and scene changes are less
-uniform.
+This excerpt is not a substitute for a full stream, where silence, music and
+scene changes are less uniform. The full run below measures that separately and
+also exposes a transcript-timestamp problem that the eleven-minute cut does not.
+
+## Full two-hour VOD
+
+Source: the same public Twitch VOD, all 7198.7 s at 720p, real whisper.cpp
+`ggml-base.en.bin` with VAD, heuristic scorer:
+
+```powershell
+$env:PYTHONPATH = "backend"
+.\.venv\Scripts\python.exe scripts/perf.py data/media/v2938356893-full-fixed.mp4
+```
+
+The local file was assembled from six 20-minute HLS sections. Video is
+stream-copied; audio is re-encoded to AAC 192 kbit/s with `aresample=async=1`.
+A first pass that stream-copied both streams produced non-monotonic DTS at the
+joins and a transcript that was not usable, so that file is not the benchmark.
+
+| Stage | Seconds | Peak MB | Budget MB |
+|---|---|---|---|
+| baseline (imported, idle) | - | 54 | - |
+| audio | 20.39 | 735 | 900 |
+| transcribe (whisper.cpp) | 167.86 | 69 | 1400 |
+| align | 0.32 | 72 | 1100 |
+| windows | 83.97 | 78 | 1000 |
+| signals | 0.52 | 82 | 1100 |
+| gates | 0.25 | 92 | 1100 |
+| score (heuristic stub) | 0.09 | 92 | 1200 |
+| select | 0.18 | 97 | 1100 |
+| done | 0.01 | 93 | 1200 |
+| **total** | **273.58** | **735** | - |
+
+Result: 834 windows scored, 7 clips selected, 100% structural reel quality.
+The separate whisper.cpp child peaked at **1009.6 MB**, inside the 1400 MB ASR
+budget but about twice the eleven-minute run's 459 MB. Transcribe scales with
+audio length (167.9 s for two hours versus 16.5 s for eleven minutes); the scene
+pass does not (84.0 s versus 20.6 s). The excerpt has 12.9 windows per minute,
+the full stream 7.0, so its per-window scene cost is lower. The whole job is
+about 3.8% of source duration.
+
+**This is a capacity result, not a pick-quality result.** None of the four
+labelled excerpt beats is selected. The long whisper pass returns readable words
+but loses time: many utterances share the same start, `left me no choice`
+lands at 6378 s instead of 6460 s, and `I can actually win` lands at 6960 s
+instead of 6821 s. The picker therefore cuts moments the labels do not cover,
+and two of the seven picks contain visible ASR loops ("I'm going straight"
+repeated, "un play able" repeated). The internal 100% scorecard only says the
+seven clips pass the structural gates; it is not evidence of the right moments.
+Chunked ASR with per-chunk offsets is the next fix. Until that lands, a
+two-hour run is a memory/time measurement, not a quality claim.
 
 ## Render
 
@@ -120,9 +168,10 @@ already split.
   above includes ASR; the LLM is still the heuristic stub. Expect roughly
   +0.5 GB for `small.en`, +1.5 GB for `medium.en`, and ~2.0 GB for a 3B
   `llama-server`. `perf.py` prints a reminder when the stub is used.
-- **A full two-hour VOD.** The real-VOD table covers an eleven-minute excerpt with
-  regular gameplay. A full stream has longer silence, music and crosstalk, and
-  can produce fewer clips over a much longer scene pass.
+- **Pick quality on a full VOD.** The two-hour table above measures time and
+  memory. It is not a gold set: the only labels cover eleven minutes, and the
+  measured full run misses all four because the long-file ASR timestamps drift.
+  A chunked ASR pass and exhaustive full-stream labels are still needed.
 - **Thermals and battery.** A laptop that throttles after a minute will not
   reproduce the render figure.
 - **Cold start.** The backend probes hardware encoders at startup; that probe is

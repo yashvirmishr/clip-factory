@@ -47,3 +47,8 @@ the 90 s stream-warmup gate; the current reel finds all four beats. An earlier
 10-minute cut began at `01:45:00` and scored the FPS beat as a miss: it fell
 inside the warmup gate, so that miss measured the excerpt boundary, not the
 picker. The fixture starts earlier rather than counting that artifact.
+
+The full two-hour performance run is recorded in
+[`docs/perf-baseline.md`](../../docs/perf-baseline.md), not scored here. It is
+not a gold set: only the four excerpt beats are labelled, and the long-file ASR
+pass collapses timestamps, so the full run misses all four.

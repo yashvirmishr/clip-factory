@@ -22,13 +22,13 @@ Cancellation is cooperative: the analysis bar, a render and a bake each have a c
 
 The score does not predict views, retention or virality. It ranks candidates against structural and signal heuristics. A high score is a reason to watch the clip, not a promise.
 
-Pick quality has one real-footage fixture: an eleven-minute excerpt of a Twitch VOD, not a full two-hour stream. The shipped CI fixture remains synthetic, so a green gate proves no regression on the demo, not broad quality on live footage.
+Pick quality has one real-footage fixture: an eleven-minute excerpt of a Twitch VOD. A full two-hour performance run exists, but it selects none of the four labelled beats: whisper.cpp's long-file pass keeps readable text while collapsing timestamps, so the picker cuts the wrong moments. That run is a capacity measurement, not a gold set. The shipped CI fixture remains synthetic, so a green gate proves no regression on the demo, not broad quality on live footage.
 
 The pipeline is built for spoken, stream-style content. Word counting, sentence ends, subtitle widths and caption fonts are script-aware: Han, kana, Hangul, Arabic, Hebrew and Indic scripts are measured and wrapped correctly, uppercase styling is skipped where a script has no case, and the hallucination gate judges script switching against the language the analysis asked for rather than penalising every non-Latin transcript.
 
 The app ships no model, but Models can download multilingual Whisper models (`base`, `small`, `medium`, `large-v3-turbo`): choose one of those to transcribe anything other than English. An `.en` model can only produce English words no matter which language you select, so pick a multilingual model before blaming the language picker. Translation exists only as whisper's translate-to-English flag — there is no translation into any other language. Music, gameplay with little speech and heavily overlapping speakers produce weak or empty reels in every language.
 
-ASR quality is the ceiling. A missed word, a music hallucination or a bad speaker boundary propagates into windows, gates, the hook and captions. The app can show low confidence, but it cannot recover speech that was never transcribed.
+ASR quality is the ceiling. A missed word, a music hallucination or a bad speaker boundary propagates into windows, gates, the hook and captions. The app can show low confidence, but it cannot recover speech that was never transcribed. On a two-hour input, whisper.cpp base.en can also preserve the words while collapsing their timestamps; the result is readable text attached to the wrong seconds, which is worse than an empty transcript because the gates cannot see it. Chunking the ASR pass with offsets is the planned fix.
 
 Automatic framing uses motion and skin density by default. The face tier is opt-in twice: install `opencv-python-headless` (`requirements-optional.txt`) and download **Face tracking (YuNet)** in Models. Neither tier does speaker diarization. Both can follow the wrong subject in a wide shot, a cutaway or a scene with warm-toned backgrounds, and can produce an uncomfortable crop when nobody is clearly framed.
 
