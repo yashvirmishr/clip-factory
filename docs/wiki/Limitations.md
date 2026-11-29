@@ -22,7 +22,7 @@ Cancellation is cooperative: the analysis bar, a render and a bake each have a c
 
 The score does not predict views, retention or virality. It ranks candidates against structural and signal heuristics. A high score is a reason to watch the clip, not a promise.
 
-Pick quality has one real-footage fixture: a ten-minute excerpt of a Twitch VOD, not a full two-hour stream. The shipped CI fixture remains synthetic, so a green gate proves no regression on the demo, not broad quality on live footage.
+Pick quality has one real-footage fixture: an eleven-minute excerpt of a Twitch VOD, not a full two-hour stream. The shipped CI fixture remains synthetic, so a green gate proves no regression on the demo, not broad quality on live footage.
 
 The pipeline is built for spoken, stream-style content. Word counting, sentence ends, subtitle widths and caption fonts are script-aware: Han, kana, Hangul, Arabic, Hebrew and Indic scripts are measured and wrapped correctly, uppercase styling is skipped where a script has no case, and the hallucination gate judges script switching against the language the analysis asked for rather than penalising every non-Latin transcript.
 

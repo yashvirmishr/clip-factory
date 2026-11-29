@@ -47,37 +47,39 @@ keyframe scene pass and sentence-aligned window construction.
 
 ```powershell
 $env:PYTHONPATH = "backend"
-.\.venv\Scripts\python.exe scripts/perf.py data/media/real-vod-10m.mp4
+.\.venv\Scripts\python.exe scripts/perf.py data/media/real-vod-11m.mp4
 ```
 
-Source: ten minutes (`01:45:00`-`01:55:00`) of a real 720p Twitch Fortnite VOD
-(the same excerpt as [the real-VOD gold fixture](../benchmarks/real/README.md)),
-600.1 s, with real whisper.cpp ASR (`ggml-base.en.bin`, VAD on) instead of the
+Source: eleven minutes (`01:44:00`-`01:55:00`) of a real 720p Twitch Fortnite
+VOD (the same excerpt as [the real-VOD gold fixture](../benchmarks/real/README.md)),
+660.1 s, with real whisper.cpp ASR (`ggml-base.en.bin`, VAD on) instead of the
 stub:
 
 | Stage | Seconds | Peak MB | Budget MB |
 |---|---|---|---|
-| baseline (imported, idle) | - | 54 | - |
-| audio | 0.44 | 91 | 900 |
-| transcribe (whisper.cpp) | 13.31 | 58 | 1400 |
-| align | 0.02 | 59 | 1100 |
-| windows | 6.42 | 59 | 1000 |
-| signals | 0.07 | 58 | 1100 |
-| gates | 0.05 | 60 | 1100 |
-| score (heuristic stub) | 0.04 | 60 | 1200 |
-| select | 0.12 | 64 | 1100 |
-| done | 0.01 | 60 | 1200 |
-| **total** | **20.46** | **91** | - |
+| baseline (imported, idle) | - | 55 | - |
+| audio | 0.63 | 92 | 900 |
+| transcribe (whisper.cpp) | 16.53 | 59 | 1400 |
+| align | 0.04 | 59 | 1100 |
+| windows | 20.64 | 60 | 1000 |
+| signals | 0.09 | 60 | 1100 |
+| gates | 0.09 | 62 | 1100 |
+| score (heuristic stub) | 0.08 | 62 | 1200 |
+| select | 0.13 | 64 | 1100 |
+| done | 0.02 | 63 | 1200 |
+| **total** | **38.24** | **92** | - |
 
-Result: 133 windows scored, 3 clips selected, 100% reel quality. The 13.31 s
-transcribe figure is a real model pass over ten minutes, not the stub's no-op.
+Result: 142 windows scored, 4 clips selected, 100% reel quality. The 16.53 s
+transcribe figure is a real model pass over eleven minutes, not the stub's no-op.
+The cold scene pass makes `windows` (20.64 s) the largest stage here; the demo
+source is much shorter, so that stage is not comparable.
 
 `perf.py` samples the Python parent only; whisper.cpp runs as a child process.
-A separate sample of that child during the same excerpt peaked at **455 MB**, so
-the effective ASR-stage peak is about 455 MB, still inside the 1400 MB budget.
-The parent's 91 MB is not the whole pipeline's footprint.
+A separate sample of that child during the same excerpt peaked at **459 MB**, so
+the effective ASR-stage peak is about 459 MB, still inside the 1400 MB budget.
+The parent's 92 MB is not the whole pipeline's footprint.
 
-This is one ten-minute excerpt, not a two-hour stream. It does not claim the
+This is one eleven-minute excerpt, not a two-hour stream. It does not claim the
 same rate for a full VOD, where silence, music and scene changes are less
 uniform.
 
@@ -118,7 +120,7 @@ already split.
   above includes ASR; the LLM is still the heuristic stub. Expect roughly
   +0.5 GB for `small.en`, +1.5 GB for `medium.en`, and ~2.0 GB for a 3B
   `llama-server`. `perf.py` prints a reminder when the stub is used.
-- **A full two-hour VOD.** The real-VOD table covers a ten-minute excerpt with
+- **A full two-hour VOD.** The real-VOD table covers an eleven-minute excerpt with
   regular gameplay. A full stream has longer silence, music and crosstalk, and
   can produce fewer clips over a much longer scene pass.
 - **Thermals and battery.** A laptop that throttles after a minute will not

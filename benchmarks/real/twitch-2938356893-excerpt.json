@@ -1,30 +1,30 @@
 {
-  "source": "real-vod-10m.mp4",
+  "source": "real-vod-11m.mp4",
   "source_url": "https://www.twitch.tv/videos/2938356893",
-  "source_range": "01:45:00-01:55:00",
-  "notes": "Ten-minute excerpt from a real Twitch Fortnite VOD. Labels are complete spoken beats a viewer could post on their own; the single-digit-FPS complaint is an intentional miss, while the other three are the beats the reel picked. Media is not shipped, so this fixture is local-only.",
+  "source_range": "01:44:00-01:55:00",
+  "notes": "Eleven-minute excerpt from a real Twitch Fortnite VOD. The extra minute puts every label past the 90 s stream-warmup gate, so the score measures the picker rather than the excerpt boundary. Labels are complete spoken beats a viewer could post on their own; media is not shipped, so this fixture is local-only.",
   "moments": [
     {
-      "start": 73.9,
-      "end": 108.1,
+      "start": 133.9,
+      "end": 168.5,
       "label": "the single-digit-FPS complaint",
       "weight": 1.0
     },
     {
-      "start": 160.0,
-      "end": 176.7,
+      "start": 220.0,
+      "end": 236.7,
       "label": "left me no choice, I have nothing on me",
       "weight": 1.0
     },
     {
-      "start": 333.5,
-      "end": 365.9,
+      "start": 393.5,
+      "end": 425.9,
       "label": "last 24 people, I win",
       "weight": 1.0
     },
     {
-      "start": 520.7,
-      "end": 556.5,
+      "start": 580.7,
+      "end": 616.5,
       "label": "I can actually win",
       "weight": 1.0
     }

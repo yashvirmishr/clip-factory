@@ -338,26 +338,26 @@ Current score on the shipped fixture:
 | mean coverage of a hit | 0.80 |
 | duplicates | 0 |
 
-The first real-footage pilot cuts ten minutes (`01:45:00`-`01:55:00`) from a
+The first real-footage pilot cuts eleven minutes (`01:44:00`-`01:55:00`) from a
 public Twitch Fortnite VOD. The source is not in git, so this is a local
 fixture, not a CI gate; [benchmarks/real](benchmarks/real/README.md) has the
-download and run steps.
+download and run steps. The extra minute at the head puts every label past the
+90 s stream-warmup gate.
 
 | Metric | Value |
 |---|---|
-| picks scored | 3 |
+| picks scored | 4 |
 | labelled beats | 4 |
 | precision | 1.00 |
-| recall | 0.75 |
-| F1 | 0.86 |
-| mean coverage of a hit | 1.00 |
+| recall | 1.00 |
+| F1 | 1.00 |
+| mean coverage of a hit | 0.87 |
 | duplicates | 0 |
-| missing | the single-digit-FPS complaint |
+| missing | none |
 
 That is a small sample, not a claim about a two-hour stream: the excerpt has
-only three postable picks, and one labelled beat (the FPS complaint) is outside
-the reel. It does show the labels can be applied to real footage without the
-synthetic fixture's regular scene cuts.
+four postable picks and the reel found all four. It does show the labels can be
+applied to real footage without the synthetic fixture's regular scene cuts.
 
 The scoring rules are deliberate:
 
