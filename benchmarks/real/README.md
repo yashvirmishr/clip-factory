@@ -50,5 +50,6 @@ picker. The fixture starts earlier rather than counting that artifact.
 
 The full two-hour performance run is recorded in
 [`docs/perf-baseline.md`](../../docs/perf-baseline.md), not scored here. It is
-not a gold set: only the four excerpt beats are labelled, and the long-file ASR
-pass collapses timestamps, so the full run misses all four.
+not a gold set: only the four excerpt beats are labelled, and the full run
+misses all four. Six of its eight picks come from a talk-heavy opening, so this
+is a selection miss as well as a residual timestamp problem.

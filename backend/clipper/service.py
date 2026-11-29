@@ -388,7 +388,13 @@ def _transcribe(
         translate=translate,
     )
     progress("transcribe", 0.2, f"backend: {backend.name}")
-    cache = transcript_cache_path(source, language, translate, subtitle_path, backend.name)
+    cache = transcript_cache_path(
+        source,
+        language,
+        translate,
+        subtitle_path,
+        getattr(backend, "cache_key", backend.name),
+    )
     if cache.exists():
         try:
             payload = json.loads(cache.read_text("utf-8"))

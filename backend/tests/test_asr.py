@@ -1,3 +1,7 @@
+import json
+import wave
+from types import SimpleNamespace
+
 import pytest
 
 from clipper.domain import Word
@@ -99,6 +103,88 @@ def test_whisper_command_enables_vad_flash_attention_and_token_json(tmp_path):
     assert "-ml 1" in joined
     assert "-t 6" in joined
     assert str(vad) in cmd
+
+
+def test_whisper_chunks_long_audio_and_offsets_word_times(tmp_path, monkeypatch):
+    from clipper.pipeline import asr as asr_module
+
+    wav = tmp_path / "long.wav"
+    with wave.open(str(wav), "wb") as target:
+        target.setnchannels(1)
+        target.setsampwidth(2)
+        target.setframerate(16000)
+        target.writeframes(b"\x00\x00" * (25 * 16000))
+
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        out = cmd[cmd.index("-of") + 1]
+        payload = {
+            "result": {"language": "en"},
+            "transcription": [
+                {"text": "hello world.", "offsets": {"from": 500, "to": 1500}}
+            ],
+        }
+        with open(out + ".json", "w", encoding="utf-8") as handle:
+            json.dump(payload, handle)
+        return SimpleNamespace(returncode=0, stderr="")
+
+    monkeypatch.setattr(asr_module.subprocess, "run", fake_run)
+    asr = WhisperCppASR("whisper-cli", "model.bin")
+    asr.chunk_seconds = 10.0
+    result = asr.transcribe(wav, tmp_path)
+
+    assert len(calls) == 3
+    assert [round(u.start, 1) for u in result.utterances] == [0.5, 10.5, 20.5]
+    assert not list(tmp_path.glob("asr-chunk-*.wav"))
+    assert not list(tmp_path.glob("asr-*.json"))
+
+
+def test_whisper_cache_key_changes_with_chunking():
+    asr = WhisperCppASR("whisper-cli", "model.bin")
+    assert asr.cache_key != asr.name
+    asr.chunk_seconds = 0
+    assert asr.cache_key == asr.name
+
+
+def test_whisper_removes_chunk_files_after_failure(tmp_path, monkeypatch):
+    from clipper.pipeline import asr as asr_module
+
+    wav = tmp_path / "long.wav"
+    with wave.open(str(wav), "wb") as target:
+        target.setnchannels(1)
+        target.setsampwidth(2)
+        target.setframerate(16000)
+        target.writeframes(b"\x00\x00" * (25 * 16000))
+
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        if len(calls) == 2:
+            raise RuntimeError("whisper died")
+        out = cmd[cmd.index("-of") + 1]
+        with open(out + ".json", "w", encoding="utf-8") as handle:
+            json.dump(
+                {
+                    "result": {"language": "en"},
+                    "transcription": [
+                        {"text": "hello.", "offsets": {"from": 0, "to": 500}}
+                    ],
+                },
+                handle,
+            )
+        return SimpleNamespace(returncode=0, stderr="")
+
+    monkeypatch.setattr(asr_module.subprocess, "run", fake_run)
+    asr = WhisperCppASR("whisper-cli", "model.bin")
+    asr.chunk_seconds = 10.0
+    with pytest.raises(RuntimeError):
+        asr.transcribe(wav, tmp_path)
+
+    assert not list(tmp_path.glob("asr-chunk-*.wav"))
+    assert not list(tmp_path.glob("asr-*.json"))
 
 
 def test_whisper_unavailable_without_model_file():

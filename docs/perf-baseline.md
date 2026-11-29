@@ -81,12 +81,14 @@ The parent's 92 MB is not the whole pipeline's footprint.
 
 This excerpt is not a substitute for a full stream, where silence, music and
 scene changes are less uniform. The full run below measures that separately and
-also exposes a transcript-timestamp problem that the eleven-minute cut does not.
+also exposes selection and residual timestamp problems the eleven-minute cut
+does not.
 
 ## Full two-hour VOD
 
 Source: the same public Twitch VOD, all 7198.7 s at 720p, real whisper.cpp
-`ggml-base.en.bin` with VAD, heuristic scorer:
+`ggml-base.en.bin` with VAD, heuristic scorer. This is a cold run: the audio
+WAV, peak cache and transcript cache were deleted first.
 
 ```powershell
 $env:PYTHONPATH = "backend"
@@ -101,35 +103,41 @@ joins and a transcript that was not usable, so that file is not the benchmark.
 | Stage | Seconds | Peak MB | Budget MB |
 |---|---|---|---|
 | baseline (imported, idle) | - | 54 | - |
-| audio | 20.39 | 735 | 900 |
-| transcribe (whisper.cpp) | 167.86 | 69 | 1400 |
-| align | 0.32 | 72 | 1100 |
-| windows | 83.97 | 78 | 1000 |
-| signals | 0.52 | 82 | 1100 |
-| gates | 0.25 | 92 | 1100 |
-| score (heuristic stub) | 0.09 | 92 | 1200 |
-| select | 0.18 | 97 | 1100 |
-| done | 0.01 | 93 | 1200 |
-| **total** | **273.58** | **735** | - |
+| audio | 19.62 | 709 | 900 |
+| transcribe (whisper.cpp) | 185.93 | 83 | 1400 |
+| align | 0.28 | 73 | 1100 |
+| windows | 80.15 | 78 | 1000 |
+| signals | 0.75 | 82 | 1100 |
+| gates | 0.47 | 92 | 1100 |
+| score (heuristic stub) | 0.38 | 93 | 1200 |
+| select | 0.23 | 114 | 1100 |
+| done | 0.01 | 92 | 1200 |
+| **total** | **287.82** | **709** | - |
 
-Result: 834 windows scored, 7 clips selected, 100% structural reel quality.
-The separate whisper.cpp child peaked at **1009.6 MB**, inside the 1400 MB ASR
-budget but about twice the eleven-minute run's 459 MB. Transcribe scales with
-audio length (167.9 s for two hours versus 16.5 s for eleven minutes); the scene
-pass does not (84.0 s versus 20.6 s). The excerpt has 12.9 windows per minute,
-the full stream 7.0, so its per-window scene cost is lower. The whole job is
-about 3.8% of source duration.
+Result: 871 windows scored, 8 clips selected, 100% structural reel quality.
+The separate whisper.cpp child peaked at **522 MB**, roughly half the 1009.6 MB
+single-pass peak. The price is time: ten 12-minute chunks reload the model nine
+extra times, so transcribe rises from 167.9 s to 185.9 s. The parent's 709 MB
+peak is the audio stage, not ASR. The whole job is 4.0% of source duration; a
+warm repeat with audio and transcript already cached is 271.4 s, so use the cold
+number when comparing machines.
+
+The whisper pass is chunked in `WhisperCppASR` (`chunk_seconds = 720`), and
+every word is shifted by its chunk's start. The transcript cache key includes
+the chunk size, so the old unchunked cache file is not reused.
 
 **This is a capacity result, not a pick-quality result.** None of the four
-labelled excerpt beats is selected. The long whisper pass returns readable words
-but loses time: many utterances share the same start, `left me no choice`
-lands at 6378 s instead of 6460 s, and `I can actually win` lands at 6960 s
-instead of 6821 s. The picker therefore cuts moments the labels do not cover,
-and two of the seven picks contain visible ASR loops ("I'm going straight"
-repeated, "un play able" repeated). The internal 100% scorecard only says the
-seven clips pass the structural gates; it is not evidence of the right moments.
-Chunked ASR with per-chunk offsets is the next fix. Until that lands, a
-two-hour run is a memory/time measurement, not a quality claim.
+labelled excerpt beats is selected. Chunking fixed most of the old drift: the
+single-digit-FPS phrase lands at 6378.4 s (label 6373.9), `left me no choice`
+at 6445.8 s (label 6460.0), and `last 24 people` at 6619.4 s (label 6633.5).
+The fourth phrase, `I can actually win`, is still 156 s late at 6977.1 s.
+But alignment is only part of the miss: six of the eight picks sit between
+1325.8 s and 1719.4 s, in a talk-heavy opening (podcast and orchestra), one is
+at 4289.0 s and one at 6119.2 s. On this stream the picker chose continuous,
+clean speech over the labelled gameplay. The internal 100% scorecard only says the eight
+clips pass the structural gates; it is not evidence of the right moments. A
+whole-stream label set and a segment-diversity cap are the next work. Until
+then, treat the two-hour number as a capacity measurement, not a quality claim.
 
 ## Render
 
@@ -170,8 +178,10 @@ already split.
   `llama-server`. `perf.py` prints a reminder when the stub is used.
 - **Pick quality on a full VOD.** The two-hour table above measures time and
   memory. It is not a gold set: the only labels cover eleven minutes, and the
-  measured full run misses all four because the long-file ASR timestamps drift.
-  A chunked ASR pass and exhaustive full-stream labels are still needed.
+  measured full run still selects none of them. Six of its eight picks come
+  from a talk-heavy opening, and one remaining phrase is 156 s late even after
+  chunking. Exhaustive full-stream labels and a segment-diversity cap are still
+  needed.
 - **Thermals and battery.** A laptop that throttles after a minute will not
   reproduce the render figure.
 - **Cold start.** The backend probes hardware encoders at startup; that probe is

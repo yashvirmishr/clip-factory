@@ -17,6 +17,7 @@ import json
 import re
 import shutil
 import subprocess
+import wave
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -193,6 +194,10 @@ class WhisperCppASR:
     prevents the documented music/silence hallucination class."""
 
     name = "whisper.cpp"
+    # A single two-hour whisper.cpp pass keeps the words but collapses
+    # timestamps late in the file. Twelve-minute chunks keep the offsets honest
+    # without cutting the eleven-minute fixture's last labelled beat.
+    chunk_seconds: float = 720.0
 
     def __init__(
         self,
@@ -211,6 +216,13 @@ class WhisperCppASR:
         # whisper.cpp can only translate *into* English (-tr). It is not a
         # general translator, and the UI must not pretend otherwise.
         self.translate = translate
+
+    @property
+    def cache_key(self) -> str:
+        """Cache namespace: changing the chunk size changes the transcript."""
+        if self.chunk_seconds <= 0:
+            return self.name
+        return f"{self.name}-chunk{int(self.chunk_seconds)}"
 
     def available(self) -> bool:
         if not self.cli:
@@ -248,9 +260,7 @@ class WhisperCppASR:
             cmd += ["-t", str(self.threads)]
         return cmd
 
-    def transcribe(self, wav: str | Path, work_dir: str | Path) -> ASRResult:
-        wav = Path(wav)
-        out_prefix = Path(work_dir) / "asr"
+    def _run(self, wav: Path, out_prefix: Path) -> tuple[list[Word], str]:
         cmd = self.build_command(wav, out_prefix)
         try:
             proc = subprocess.run(cmd, capture_output=True, text=True, timeout=24 * 3600)
@@ -261,7 +271,10 @@ class WhisperCppASR:
         json_path = Path(str(out_prefix) + ".json")
         if not json_path.exists():
             raise ASRError("whisper-cli produced no JSON output")
-        payload = json.loads(json_path.read_text("utf-8"))
+        # whisper.cpp can emit a raw token fragment that is not valid UTF-8
+        # (usually at a chunk edge); replace it instead of failing the whole
+        # transcription. The JSON structure around it stays intact.
+        payload = json.loads(json_path.read_text("utf-8", errors="replace"))
         detected = str((payload.get("result") or {}).get("language") or "").strip()
         if not detected and self.language and self.language != "auto":
             detected = self.language
@@ -276,7 +289,80 @@ class WhisperCppASR:
             for w in seg_words:
                 w.refined = True
             words.extend(seg_words)
-        return ASRResult(words_to_utterances(words), self.name, detected or "en")
+        return words, detected
+
+    def _chunks(self, wav: Path, work_dir: Path) -> list[tuple[Path, float]]:
+        """Split PCM WAV into equal parts, returning (path, start seconds)."""
+        if self.chunk_seconds <= 0:
+            return [(wav, 0.0)]
+        with wave.open(str(wav), "rb") as source:
+            rate = source.getframerate()
+            width = source.getsampwidth()
+            channels = source.getnchannels()
+            total = source.getnframes()
+            frames = max(1, int(self.chunk_seconds * rate))
+            if total <= frames:
+                return [(wav, 0.0)]
+            parts: list[tuple[Path, float]] = []
+            try:
+                for index in range((total + frames - 1) // frames):
+                    part = work_dir / f"asr-chunk-{index:03d}.wav"
+                    with wave.open(str(part), "wb") as target:
+                        target.setnchannels(channels)
+                        target.setsampwidth(width)
+                        target.setframerate(rate)
+                        target.writeframes(source.readframes(frames))
+                    parts.append((part, index * self.chunk_seconds))
+            except Exception:
+                for part, _ in parts:
+                    part.unlink(missing_ok=True)
+                raise
+        return parts
+
+    def transcribe(self, wav: str | Path, work_dir: str | Path) -> ASRResult:
+        wav = Path(wav)
+        work_dir = Path(work_dir)
+        # A killed build can leave chunk files behind; they are always
+        # disposable and would otherwise accumulate in the artifact directory.
+        for stale in work_dir.glob("asr-chunk-*.wav"):
+            stale.unlink(missing_ok=True)
+        for stale in work_dir.glob("asr-[0-9][0-9][0-9].json"):
+            stale.unlink(missing_ok=True)
+        outputs: list[tuple[Path, Path]] = []
+        generated: list[Path] = []
+        words: list[Word] = []
+        language = "en"
+        try:
+            try:
+                parts = self._chunks(wav, work_dir)
+            except (wave.Error, EOFError, OSError):
+                # Not a plain PCM WAV (or unreadable header): keep the old
+                # single-pass behaviour rather than refusing to transcribe.
+                parts = [(wav, 0.0)]
+            generated = [part for part, _ in parts if part != wav]
+            for index, (part, offset) in enumerate(parts):
+                # Keep the old single-pass artifact name for a short file; only
+                # real chunks get numbered temp JSON.
+                name = "asr" if len(parts) == 1 else f"asr-{index:03d}"
+                out_prefix = work_dir / name
+                outputs.append((part, Path(str(out_prefix) + ".json")))
+                part_words, detected = self._run(part, out_prefix)
+                for word in part_words:
+                    word.start = round(word.start + offset, 3)
+                    word.end = round(word.end + offset, 3)
+                if index == 0:
+                    language = detected or "en"
+                words.extend(part_words)
+        finally:
+            # Chunk WAVs are a temporary duplicate of the source audio; the
+            # transcript cache is the durable artifact. The original full WAV
+            # is never in this list, so a single-pass run keeps its output.
+            for part in generated:
+                part.unlink(missing_ok=True)
+            if generated:
+                for _, json_path in outputs:
+                    json_path.unlink(missing_ok=True)
+        return ASRResult(words_to_utterances(words), self.name, language)
 
 
 _STUB_LINES = [
