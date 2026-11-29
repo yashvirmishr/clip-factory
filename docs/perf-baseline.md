@@ -43,6 +43,44 @@ Result: 66 windows scored, 6 clips selected, 100% reel quality on the shipped
 fixture. The `windows` stage is the largest single cost because it includes the
 keyframe scene pass and sentence-aligned window construction.
 
+## Real VOD excerpt
+
+```powershell
+$env:PYTHONPATH = "backend"
+.\.venv\Scripts\python.exe scripts/perf.py data/media/real-vod-10m.mp4
+```
+
+Source: ten minutes (`01:45:00`-`01:55:00`) of a real 720p Twitch Fortnite VOD
+(the same excerpt as [the real-VOD gold fixture](../benchmarks/real/README.md)),
+600.1 s, with real whisper.cpp ASR (`ggml-base.en.bin`, VAD on) instead of the
+stub:
+
+| Stage | Seconds | Peak MB | Budget MB |
+|---|---|---|---|
+| baseline (imported, idle) | - | 54 | - |
+| audio | 0.44 | 91 | 900 |
+| transcribe (whisper.cpp) | 13.31 | 58 | 1400 |
+| align | 0.02 | 59 | 1100 |
+| windows | 6.42 | 59 | 1000 |
+| signals | 0.07 | 58 | 1100 |
+| gates | 0.05 | 60 | 1100 |
+| score (heuristic stub) | 0.04 | 60 | 1200 |
+| select | 0.12 | 64 | 1100 |
+| done | 0.01 | 60 | 1200 |
+| **total** | **20.46** | **91** | - |
+
+Result: 133 windows scored, 3 clips selected, 100% reel quality. The 13.31 s
+transcribe figure is a real model pass over ten minutes, not the stub's no-op.
+
+`perf.py` samples the Python parent only; whisper.cpp runs as a child process.
+A separate sample of that child during the same excerpt peaked at **455 MB**, so
+the effective ASR-stage peak is about 455 MB, still inside the 1400 MB budget.
+The parent's 91 MB is not the whole pipeline's footprint.
+
+This is one ten-minute excerpt, not a two-hour stream. It does not claim the
+same rate for a full VOD, where silence, music and scene changes are less
+uniform.
+
 ## Render
 
 Measured through the running API on the longest ranked clip in the same fixture
@@ -76,12 +114,13 @@ already split.
 
 ## What this does not measure
 
-- **Real ASR and a real LLM.** Both are separate processes. Expect roughly
+- **Real ASR and a real LLM.** Both are separate processes. The real-VOD table
+  above includes ASR; the LLM is still the heuristic stub. Expect roughly
   +0.5 GB for `small.en`, +1.5 GB for `medium.en`, and ~2.0 GB for a 3B
   `llama-server`. `perf.py` prints a reminder when the stub is used.
-- **A real VOD.** Synthetic fixtures have regular scene cuts and no music,
-  crosstalk or silence. A real stream can spend longer in scene detection and
-  produce fewer clips.
+- **A full two-hour VOD.** The real-VOD table covers a ten-minute excerpt with
+  regular gameplay. A full stream has longer silence, music and crosstalk, and
+  can produce fewer clips over a much longer scene pass.
 - **Thermals and battery.** A laptop that throttles after a minute will not
   reproduce the render figure.
 - **Cold start.** The backend probes hardware encoders at startup; that probe is

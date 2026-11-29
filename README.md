@@ -80,9 +80,9 @@ Stop and resume any time; progress is saved. The tour is also under
 | Hardware encoder probing (AMF/NVENC used only when a test encode passes) | working |
 | Editor handoff: OTIO, FCP7 XML, FCP X XML, CMX 3600 EDL, SRT/VTT, bake-to-MP4s, zip bundle | working |
 | Publishing: YouTube/X/TikTok/Instagram upload with your own OAuth client, durable queue, retry, cancel | working |
-| Gold-set pick-quality harness + CI regression gate (shipped demo) | working |
+| Gold-set pick-quality harness + CI regression gate (shipped demo) + local real-VOD excerpt | working |
 | MIT license | working (see [LICENSE](LICENSE)) |
-| Code signing, bundled ffmpeg/whisper, auto-update, real-VOD gold sets | **not yet built** |
+| Code signing, bundled ffmpeg/whisper, auto-update, full two-hour real-VOD gold sets | **not yet built** |
 
 The reel now leaves the app: one zip carries an OTIO timeline, an FCP7 XML, an
 EDL, per-clip SRT captions and a manifest, all with timecodes from the same
@@ -338,6 +338,27 @@ Current score on the shipped fixture:
 | mean coverage of a hit | 0.80 |
 | duplicates | 0 |
 
+The first real-footage pilot cuts ten minutes (`01:45:00`-`01:55:00`) from a
+public Twitch Fortnite VOD. The source is not in git, so this is a local
+fixture, not a CI gate; [benchmarks/real](benchmarks/real/README.md) has the
+download and run steps.
+
+| Metric | Value |
+|---|---|
+| picks scored | 3 |
+| labelled beats | 4 |
+| precision | 1.00 |
+| recall | 0.75 |
+| F1 | 0.86 |
+| mean coverage of a hit | 1.00 |
+| duplicates | 0 |
+| missing | the single-digit-FPS complaint |
+
+That is a small sample, not a claim about a two-hour stream: the excerpt has
+only three postable picks, and one labelled beat (the FPS complaint) is outside
+the reel. It does show the labels can be applied to real footage without the
+synthetic fixture's regular scene cuts.
+
 The scoring rules are deliberate:
 
 * **No partial credit.** A clip covering 35% of a labelled moment is a miss. A
@@ -347,11 +368,12 @@ The scoring rules are deliberate:
 * **It scores the ranked reel**, not every window the pipeline ever built, because
   the reel is what a user sees.
 
-`test_picker_still_finds_the_labelled_moments` runs this in CI with floors set
-below the current score. It is a regression guard, not a target: the shipped
-fixture is synthetic, so passing it proves the picker did not get *worse*, not
-that it is good on real footage. Adding a real VOD means dropping a JSON file in
-`benchmarks/gold/` and pointing the script at it.
+`test_picker_still_finds_the_labelled_moments` runs the demo in CI with floors
+set below the current score. It is a regression guard, not a target: the
+shipped fixture is synthetic, so passing it proves the picker did not get
+*worse*, not that it is good on real footage. The real-VOD fixture lives
+outside the CI directory because its video cannot be committed; see
+[benchmarks/real](benchmarks/real/README.md) for the excerpt and run command.
 
 ---
 
