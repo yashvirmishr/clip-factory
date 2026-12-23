@@ -19,6 +19,12 @@ FFMPEG = shutil.which("ffmpeg") or "ffmpeg"
 
 FRAMINGS = ("auto", "blur", "crop")
 
+# Draft is for checking timing and captions; it renders at 720x1280 and skips
+# loudness normalisation. Standard is the delivery default. High spends more
+# clock on the encoder for the cleanest master.
+QUALITIES = ("draft", "standard", "high")
+SIZES = {"draft": (720, 1280), "standard": (1080, 1920), "high": (1080, 1920)}
+
 
 @dataclass
 class RenderSpec:
@@ -33,7 +39,9 @@ class RenderSpec:
     encoder: str = ""
     crf: int = 21
     preset: str = "veryfast"
+    quality: str = "standard"
     threads: int = 0
+    filter_threads: int = 0
     blur_sigma: int = 24
     loudness_lufs: float = -14.0
     # "auto" framing only: source-pixel width of the 9:16 column and the
@@ -102,41 +110,62 @@ def build_filter_graph(spec: RenderSpec) -> str:
         x = spec.crop_expr or "0"
         return (
             f"[0:v]crop={spec.crop_w}:ih:x='{x}':y=0,"
-            f"scale={w}:{h},{ass}[v]"
+            f"scale={w}:{h}:flags=bicubic,{ass}[v]"
         )
-    if spec.framing == "auto":
+    if spec.framing in ("auto", "crop"):
         # No plan (the media could not be sampled): a still centre crop. "auto"
         # promised a crop, so falling through to the blur pad would silently
         # deliver a different look than the one that was asked for.
+        #
+        # Crop before scaling. The old scale-to-fill-then-crop chain scaled the
+        # whole 16:9 frame up to 3413x1920 only to throw ~70% of those pixels
+        # away; cropping first touches the 607x1080 column once. Same picture,
+        # a third less clock on the common landscape source.
         return (
-            f"[0:v]scale={w}:{h}:force_original_aspect_ratio=increase,"
-            f"crop={w}:{h},{ass}[v]"
-        )
-    if spec.framing == "crop":
-        return (
-            f"[0:v]scale={w}:{h}:force_original_aspect_ratio=increase,"
-            f"crop={w}:{h},{ass}[v]"
+            f"[0:v]crop=w='min(iw,ih*9/16)':h='min(ih,iw*16/9)':"
+            f"x='(iw-ow)/2':y='(ih-oh)/2',"
+            f"scale={w}:{h}:flags=bicubic,{ass}[v]"
         )
     # Blur a quarter-size copy and scale it back up: the result is visually the
-    # same at this radius, and the gaussian runs on 1/16th of the pixels.
-    sigma = max(0.5, spec.blur_sigma / 4.0)
+    # same at this radius, and the gaussian runs on 1/16th of the pixels. Scale
+    # straight down instead of doing the full-size scale/crop first: the old
+    # order moved 16x more pixels through the scaler for the same soft fill.
+    bw = max(2, int(round(w / 8)) * 2)
+    bh = max(2, int(round(h / 8)) * 2)
+    sigma = max(0.5, spec.blur_sigma * bw / w)
     return (
         f"[0:v]split=2[bg][fg];"
-        f"[bg]scale={w}:{h}:force_original_aspect_ratio=increase,"
-        f"crop={w}:{h},scale=iw/4:ih/4,gblur=sigma={sigma:g},scale={w}:{h}[bgb];"
-        f"[fg]scale={w}:-2:force_original_aspect_ratio=decrease[fgs];"
+        f"[bg]scale={bw}:{bh}:force_original_aspect_ratio=increase,"
+        f"crop={bw}:{bh},gblur=sigma={sigma:g},"
+        f"scale={w}:{h}:flags=bilinear[bgb];"
+        f"[fg]scale={w}:-2:force_original_aspect_ratio=decrease:flags=bicubic[fgs];"
         f"[bgb][fgs]overlay=(W-w)/2:(H-h)/2,{ass}[v]"
     )
 
 
 def encoder_args(spec: RenderSpec) -> list[str]:
     encoder = spec.encoder or "libx264"
+    quality = spec.quality if spec.quality in QUALITIES else "standard"
     if encoder == "h264_nvenc":
-        return ["-c:v", "h264_nvenc", "-preset", "p4", "-cq", str(spec.crf + 2), "-pix_fmt", "yuv420p"]
+        # p1 is fastest, p6 slowest/cleanest; cq is the quality knob.
+        preset = {"draft": "p1", "standard": "p4", "high": "p6"}[quality]
+        cq = max(1, spec.crf + {"draft": 5, "standard": 2, "high": -1}[quality])
+        return ["-c:v", "h264_nvenc", "-preset", preset, "-cq", str(cq), "-pix_fmt", "yuv420p"]
     if encoder == "h264_amf":
-        return ["-c:v", "h264_amf", "-quality", "balanced", "-rc", "cqp",
-                "-qp_i", str(spec.crf + 1), "-qp_p", str(spec.crf + 1), "-pix_fmt", "yuv420p"]
-    return ["-c:v", "libx264", "-preset", spec.preset, "-crf", str(spec.crf), "-pix_fmt", "yuv420p"]
+        # AMF's "speed" mode is not faster in practice on this pipeline - the
+        # decoder and filters dominate - so it is only used for draft, where
+        # denoise is off and the smaller frame is the real saving.
+        amf_quality = {"draft": "speed", "standard": "balanced", "high": "quality"}[quality]
+        qp = max(1, spec.crf + {"draft": 3, "standard": 1, "high": -1}[quality])
+        return ["-c:v", "h264_amf", "-quality", amf_quality, "-rc", "cqp",
+                "-qp_i", str(qp), "-qp_p", str(qp), "-pix_fmt", "yuv420p"]
+    preset = spec.preset
+    crf = spec.crf
+    if quality == "draft":
+        preset, crf = "ultrafast", spec.crf + 3
+    elif quality == "high":
+        preset, crf = "medium", max(1, spec.crf - 2)
+    return ["-c:v", "libx264", "-preset", preset, "-crf", str(crf), "-pix_fmt", "yuv420p"]
 
 
 def build_args(spec: RenderSpec) -> list[str]:
@@ -145,16 +174,25 @@ def build_args(spec: RenderSpec) -> list[str]:
         args += ["-ss", f"{spec.start:.3f}"]
     args += ["-i", str(spec.src), "-t", f"{spec.duration_s:.3f}"]
     args += ["-filter_complex", build_filter_graph(spec), "-map", "[v]", "-map", "0:a:0?"]
+    if spec.filter_threads > 0:
+        args += ["-filter_complex_threads", str(spec.filter_threads)]
     args += encoder_args(spec)
     if spec.threads > 0:
         args += ["-threads", str(spec.threads)]
+    if spec.quality != "draft":
+        # Draft skips single-pass loudnorm: it is a preview, and normalisation
+        # can only be judged on the final master anyway.
+        args += ["-af", f"loudnorm=I={spec.loudness_lufs}:TP=-1.5:LRA=11"]
     args += [
-        "-af", f"loudnorm=I={spec.loudness_lufs}:TP=-1.5:LRA=11",
-        "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
-        "-movflags", "+faststart",
-        "-map_metadata", "-1",
-        str(spec.out),
+        "-c:a", "aac",
+        "-b:a", "160k" if spec.quality == "draft" else "192k",
+        "-ar", "48000",
     ]
+    if spec.quality != "draft":
+        # Relocating the moov atom is a second pass over the file; a draft can
+        # be watched where it lands.
+        args += ["-movflags", "+faststart"]
+    args += ["-map_metadata", "-1", str(spec.out)]
     return args
 
 

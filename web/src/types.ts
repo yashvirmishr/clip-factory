@@ -102,6 +102,39 @@ export interface SourceRow extends SourceInfo {
   deletable: boolean
 }
 
+/**
+ * Durable "where I was" state. Lives in the sidecar's database, not
+ * localStorage, because each origin (localhost, 127.0.0.1, desktop shell) has
+ * its own storage and the app therefore looked new on every launch.
+ */
+export interface SessionState {
+  source_id: string
+  clip_id: string
+  area: string
+  preferences: {
+    clips_per_source: number
+    target_platform: string
+    caption_style: string
+    auto_analyze: boolean
+  }
+}
+
+/** Advisory runtime estimate for an analysis, from the sidecar. */
+export interface Estimation {
+  seconds: number
+  low: number
+  high: number
+  assumptions: {
+    model: string
+    threads: number
+    transcript_cached: boolean
+    asr_backend: string
+    multiplier_vs_realtime: number
+    /** Measured throughput, x realtime, at three speech densities. */
+    measured_speed_x: { light: number; typical: number; dense: number }
+  }
+}
+
 export interface Analysis {
   source: SourceInfo
   candidates: Clip[]
@@ -122,6 +155,8 @@ export interface JobState {
   error: string
   elapsed: number
   cancelling?: boolean
+  /** What the run has found so far, newest last; shown on the work screen. */
+  facts?: string[]
   /** Timings and counts of a finished analysis; the reel is fetched separately. */
   analysis_ready?: boolean
   source_id?: string
@@ -314,6 +349,8 @@ export interface ModelStatus {
   fits: boolean
   path: string
   tier_ok: boolean
+  custom: boolean
+  sha256: string
 }
 
 export interface Diagnostics {
@@ -340,11 +377,31 @@ export interface ModelsPayload {
   available_gb: number
   reserve_gb: number
   models: ModelStatus[]
+  installed_count: number
+  total_count: number
+  custom_count: number
+  disk_used_gb: number
   active: { asr: string; vad: string; llm: string; whisper_cli: string; llama_url: string }
   recommended: { asr: string | null; llm: string | null }
   whisper_cli: string
   asr_ready: boolean
 }
+
+export interface ModelCheck {
+  name: string
+  ok: boolean
+  detail: string
+  skipped?: boolean
+}
+
+export interface ModelVerify {
+  id: string
+  ok: boolean
+  checks: ModelCheck[]
+  bytes?: number
+  took_ms: number
+}
+
 export interface RunnerProbe {
   url: string
   reachable: boolean

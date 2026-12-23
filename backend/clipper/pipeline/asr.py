@@ -20,6 +20,7 @@ import subprocess
 import wave
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 
 from ..domain import Utterance, Word
 
@@ -319,7 +320,12 @@ class WhisperCppASR:
                 raise
         return parts
 
-    def transcribe(self, wav: str | Path, work_dir: str | Path) -> ASRResult:
+    def transcribe(
+        self,
+        wav: str | Path,
+        work_dir: str | Path,
+        on_chunk: Callable[[int, int], None] | None = None,
+    ) -> ASRResult:
         wav = Path(wav)
         work_dir = Path(work_dir)
         # A killed build can leave chunk files behind; they are always
@@ -353,6 +359,11 @@ class WhisperCppASR:
                 if index == 0:
                     language = detected or "en"
                 words.extend(part_words)
+                # Long videos are cut into chunks, and each chunk is minutes of
+                # work. Reporting them is the difference between a bar that
+                # moves and one that looks hung.
+                if on_chunk is not None:
+                    on_chunk(index + 1, len(parts))
         finally:
             # Chunk WAVs are a temporary duplicate of the source audio; the
             # transcript cache is the durable artifact. The original full WAV

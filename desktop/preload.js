@@ -15,4 +15,7 @@ contextBridge.exposeInMainWorld('clipFactory', {
   copyText: (text) => ipcRenderer.invoke('clipboard:write', text),
   // Opens a folder inside the app data directory. Main refuses anything else.
   openPath: (target) => ipcRenderer.invoke('clip-factory:open-path', String(target)),
+  // Native file dialog for the Library. Returns an absolute path, because the
+  // sidecar probes the file on disk rather than receiving an upload.
+  pickVideo: () => ipcRenderer.invoke('clip-factory:pick-video'),
 })

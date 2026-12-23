@@ -131,6 +131,10 @@ export function TourOverlay({
         onClose()
         return
       }
+      // The anchored steps keep the page live, so the caret may be in the
+      // ingest field. Arrow keys move it; they must not walk the tour.
+      const target = event.target as HTMLElement | null
+      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return
       if (event.key === 'ArrowRight' && !event.shiftKey) {
         event.preventDefault()
         onNext()

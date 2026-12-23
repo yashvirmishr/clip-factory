@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__, accounts, analytics, coach, db, demo, hardware, personal, policy, secrets, service, weekly
+from . import __version__, accounts, analytics, coach, db, demo, estimate, hardware, personal, policy, secrets, service, session, weekly
 from .config import SETTINGS
 from .jobs import JOBS
 from .publish import limits as publish_limits
@@ -90,6 +90,13 @@ class AnalyzeRequest(BaseModel):
     translate: bool = False
 
 
+class SessionPatch(BaseModel):
+    source_id: str | None = None
+    clip_id: str | None = None
+    area: str | None = None
+    preferences: dict | None = None
+
+
 class DecisionRequest(BaseModel):
     action: str
     reason: str = ""
@@ -102,7 +109,17 @@ class HookRequest(BaseModel):
 class RenderRequest(BaseModel):
     preset: str = "hormozi"
     framing: str = "blur"
+    quality: str = "standard"
     force: bool = False
+
+
+class CustomModelRequest(BaseModel):
+    label: str
+    kind: str
+    url: str
+    filename: str
+    size_gb: float = 0.0
+    sha256: str = ""
 
 
 class TrimRequest(BaseModel):
@@ -126,6 +143,10 @@ class RevealRequest(BaseModel):
 
 class RunnerRequest(BaseModel):
     url: str = ""
+
+
+class OnboardingRequest(BaseModel):
+    seen: bool = True
 
 
 class ConnectStartRequest(BaseModel):
@@ -275,6 +296,50 @@ def list_languages() -> list[dict]:
     return catalog()
 
 
+@app.get("/api/sources/{source_id}/estimate")
+def get_source_estimate(source_id: str) -> dict:
+    """Roughly how long analyzing this source will take.
+
+    Advisory only: the UI shows it next to the Analyze button so a two-hour VOD
+    is not started blind. Never blocks or fails the real run.
+    """
+    source = db.get_source(source_id)
+    if source is None:
+        raise HTTPException(status_code=404, detail="source not found")
+    profile = _probe_cache.get("profile") or hardware.probe()
+    cores = int((profile.get("cpu") or {}).get("logical_cores") or os.cpu_count() or 4)
+
+    # A finished analysis short-circuits the whole pipeline; a warm transcript
+    # skips the expensive stage. Both are checked with the same helpers the real
+    # run uses, so the estimate cannot promise work the run will skip.
+    backend = "whisper.cpp" if SETTINGS.whisper_model_path else "stub"
+    cached_analysis = db.get_analysis(source_id) is not None
+    transcript_cached = False
+    if not cached_analysis:
+        try:
+            transcript_cached = service.transcript_cache_path(
+                source, "auto", False, None, backend
+            ).exists()
+        except Exception:  # a cache lookup must never break the estimate
+            transcript_cached = False
+
+    # A finished run is the only measurement that matters, so earlier runs on
+    # this machine correct the published constants over time.
+    result = estimate.estimate(
+        float(source.duration or 0.0),
+        cores=cores,
+        model_name=str(SETTINGS.whisper_model_path or ""),
+        asr_backend=backend,
+        has_audio=bool(source.has_audio),
+        transcript_cached=transcript_cached,
+        calibration=estimate.calibration_factor(),
+    )
+    # Remember what was promised, so the run can be scored against it later.
+    if not cached_analysis:
+        estimate.remember_prediction(source_id, result["seconds"])
+    return {"estimate": result, "tier": (hardware.advise(profile) or {}).get("tier", "")}
+
+
 @app.get("/api/hardware")
 def get_hardware(refresh: bool = False) -> dict:
     if refresh or not _probe_cache:
@@ -415,15 +480,6 @@ def ingest_url(request: IngestRequest) -> dict:
 
     return JOBS.submit("download", task).to_dict()
 
-
-@app.post("/api/demo")
-def create_demo() -> dict:
-    try:
-        path = demo.generate(SETTINGS.media_dir())
-    except Exception as exc:  # noqa: BLE001
-        raise HTTPException(status_code=500, detail=f"demo generation failed: {exc}") from exc
-    source = service.ingest(path, "Demo stream")
-    return source.model_dump()
 
 
 @app.get("/api/sources/{source_id}")
@@ -706,7 +762,9 @@ def get_media(source_id: str, proxy: bool = False):
     path = Path(source.path)
     if proxy:
         preview = service.proxy_path_for(source)
-        if preview.exists():
+        # Only a complete encode is served; a half-written one is the browser's
+        # "could not open" error, which looks like a missing file.
+        if service.proxy_playable(preview):
             path = preview
     return FileResponse(
         path,
@@ -946,6 +1004,43 @@ def list_models() -> dict:
     return models.summary()
 
 
+@app.post("/api/models/custom")
+def add_custom_model(request: CustomModelRequest) -> dict:
+    """Register a model the shipped manifest does not know about."""
+    from . import models
+
+    try:
+        entry = models.add_custom(request.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True, "added": entry["id"], **models.summary()}
+
+
+@app.delete("/api/models/{model_id}")
+def remove_model(model_id: str) -> dict:
+    """Remove a custom entry and its file. Shipped models are not removable."""
+    from . import models
+
+    try:
+        models.remove_custom(model_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"ok": True, **models.summary()}
+
+
+@app.post("/api/models/{model_id}/verify")
+def verify_model(model_id: str) -> dict:
+    """Check the bytes on disk: size, header, checksum and, for ASR, a load test."""
+    from . import models
+
+    try:
+        return models.verify_model(model_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
 @app.post("/api/models/{model_id}/download")
 def download_model(model_id: str) -> dict:
     from . import models
@@ -1002,6 +1097,40 @@ def readiness_check() -> dict:
     from . import readiness
 
     return readiness.snapshot()
+
+
+@app.get("/api/session")
+def get_session() -> dict:
+    """What this install was last doing, so a launch resumes instead of restarting.
+
+    Kept server-side rather than in localStorage because the same install is
+    reachable as localhost, 127.0.0.1 and the desktop shell, and each origin has
+    its own storage - which is why the app looked brand new every launch.
+    """
+    return session.load()
+
+
+@app.post("/api/session")
+def patch_session(patch: SessionPatch) -> dict:
+    payload = {k: v for k, v in patch.model_dump().items() if v is not None}
+    return session.save(payload)
+
+
+@app.get("/api/onboarding")
+def get_onboarding() -> dict:
+    """Whether this install has already shown the first-run tour.
+
+    The flag lives with the app data rather than in localStorage: the same
+    install is reachable as localhost, 127.0.0.1 and the desktop shell, and a
+    separate browser profile per origin used to replay the tour from each one.
+    """
+    return {"tour_seen": bool(db.get_state("tour_seen", False))}
+
+
+@app.post("/api/onboarding")
+def set_onboarding(request: OnboardingRequest) -> dict:
+    db.set_state("tour_seen", bool(request.seen))
+    return {"tour_seen": bool(request.seen)}
 
 
 @app.get("/api/settings/llm")
@@ -1391,6 +1520,7 @@ def render_clip(source_id: str, clip_id: str, request: RenderRequest) -> dict:
             candidate,
             preset_key=request.preset,
             framing=request.framing,
+            quality=request.quality,
             force=request.force,
             progress=progress,
         )

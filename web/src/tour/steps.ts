@@ -22,9 +22,7 @@ export const TOUR_STEPS: TourStep[] = [
     id: 'add',
     anchor: 'ingest',
     title: 'Add a video.',
-    body:
-      'Drop in a file or paste a link. For the tour, take the demo stream: it is a real video, and it needs no models.',
-    action: { label: 'Add the demo video', id: 'demo' },
+    body: 'Drop in a file or paste a link. The app reads whatever you give it and keeps it.',
     doneWhen: 'source',
   },
   {

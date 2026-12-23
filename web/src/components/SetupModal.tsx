@@ -120,23 +120,23 @@ export function SetupModal({ hardware, error, onClose, onRefresh }: Props) {
           <section className="setup-section">
             <header className="section-head">
               <div>
+                <span className="label">Models</span>
+                <h3>Install · check · add your own</h3>
+              </div>
+              <span className="field-hint">The largest that fits is recommended</span>
+            </header>
+            <ModelList />
+          </section>
+
+          <section className="setup-section">
+            <header className="section-head">
+              <div>
                 <span className="label">Programs</span>
                 <h3>ffmpeg · whisper.cpp</h3>
               </div>
               <span className="field-hint">Needed to cut and transcribe</span>
             </header>
             <ToolList />
-          </section>
-
-          <section className="setup-section">
-            <header className="section-head">
-              <div>
-                <span className="label">Models</span>
-                <h3>Download · activate</h3>
-              </div>
-              <span className="field-hint">The largest that fits is recommended</span>
-            </header>
-            <ModelList />
           </section>
 
           <section className="setup-section">

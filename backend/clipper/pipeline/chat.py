@@ -27,11 +27,15 @@ import math
 import os
 import re
 import tempfile
+import time
 from pathlib import Path
 
+import httpx
 import numpy as np
 
 GQL_ENDPOINT = "https://gql.twitch.tv/gql"
+RATE_LIMIT_SLEEP = 1.5  # seconds between GraphQL requests
+MAX_RETRIES = 3  # max retry attempts for transient errors
 PUBLIC_CLIENT_ID = "kimne78kx3ncx6brgo4mv6wki5h1ko"
 MAX_COMMENTS = 250_000
 
@@ -114,7 +118,6 @@ def fetch_offsets(
     """
     if not video_id:
         raise ChatError("not a Twitch VOD id")
-    import httpx
 
     offsets: list[float] = []
     length = 0.0
@@ -305,3 +308,5 @@ def fetch(
     info = coverage(offsets, length)
     info.update({"vod_id": video_id, "path": str(target), "length": round(length, 1)})
     return info
+
+

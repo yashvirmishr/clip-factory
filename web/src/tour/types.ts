@@ -1,6 +1,6 @@
 export type TourStepId = 'welcome' | 'ready' | 'add' | 'analyze' | 'read' | 'decide' | 'finish'
 
-export type TourActionId = 'next' | 'demo' | 'analyze' | 'select' | 'approve' | 'render' | 'finish'
+export type TourActionId = 'next' | 'analyze' | 'select' | 'approve' | 'render' | 'finish'
 
 export type TourPanel = 'welcome' | 'readiness'
 

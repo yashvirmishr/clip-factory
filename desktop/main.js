@@ -90,6 +90,27 @@ ipcMain.handle('clip-factory:open-path', async (_event, target) => {
   }
 })
 
+// Library's "Browse…" button. A browser file input hands the renderer a Blob,
+// which is useless here: the sidecar probes a filesystem path and never uploads
+// the video. Only the main process can read a real path, so the native dialog
+// lives here and returns the one string the Library would otherwise be typed by
+// hand. Cancelling is a normal outcome, not an error.
+ipcMain.handle('clip-factory:pick-video', async (event) => {
+  const parent = BrowserWindow.fromWebContents(event.sender)
+  const options = {
+    title: 'Add a video',
+    buttonLabel: 'Add',
+    properties: ['openFile'],
+    filters: [
+      { name: 'Video', extensions: ['mp4', 'mkv', 'mov', 'webm', 'avi', 'm4v', 'ts', 'flv', 'wmv'] },
+      { name: 'All files', extensions: ['*'] },
+    ],
+  }
+  const result = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options)
+  if (result.canceled || result.filePaths.length === 0) return { ok: false, canceled: true, path: '' }
+  return { ok: true, canceled: false, path: result.filePaths[0] }
+})
+
 const DEFAULT_PORT = 8756
 
 // The OAuth callback is registered once, against a fixed loopback URL, so the

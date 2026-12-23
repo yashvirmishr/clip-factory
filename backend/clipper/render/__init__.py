@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -9,7 +10,15 @@ from ..config import SETTINGS
 from ..domain import ClipCandidate, SourceInfo, stable_id
 from ..pipeline.caption import pages_for
 from .ass import resolve_style, style_summary, write_ass
-from .ffmpeg import FRAMINGS, RenderSpec, build_args, choose_encoder, ffprobe_duration
+from .ffmpeg import (
+    FRAMINGS,
+    QUALITIES,
+    SIZES,
+    RenderSpec,
+    build_args,
+    choose_encoder,
+    ffprobe_duration,
+)
 
 
 class RenderError(RuntimeError):
@@ -29,12 +38,16 @@ def render_clip(
     framing: str = "blur",
     force: bool = False,
     progress=None,
+    quality: str = "standard",
 ) -> dict:
     from ..pipeline.framing import plan_for_clip
     from ..pipeline.scenes import cuts_for
 
     if framing not in FRAMINGS:
         framing = "blur"
+    if quality not in QUALITIES:
+        quality = "standard"
+    width, height = SIZES[quality]
     # A clip's saved preset and overrides win over the caller's default, so two
     # clips in one reel can look different and the studio preview, the burn and
     # the ASS download cannot disagree about the same clip.
@@ -62,8 +75,10 @@ def render_clip(
         *(page.model_dump_json() for page in pages),
         f"{style.key}:{style.font}:{style.size}:{style.primary}:{style.secondary}"
         f":{style.outline_width}:{style.margin_v}:{style.uppercase}:{style.karaoke}",
+        quality,
+        f"{width}x{height}",
     )
-    out = renders_dir() / f"{candidate.id}-{style.key}-{framing}-{digest}.mp4"
+    out = renders_dir() / f"{candidate.id}-{style.key}-{framing}-{quality}-{digest}.mp4"
 
     if out.exists() and out.stat().st_size > 10_000 and not force:
         return {
@@ -76,6 +91,9 @@ def render_clip(
             "duration": round(ffprobe_duration(out), 2),
             "style": style_summary(style),
             "framing": framing,
+            "quality": quality,
+            "width": width,
+            "height": height,
             "crop": plan.summary() if plan else None,
         }
 
@@ -99,12 +117,16 @@ def render_clip(
         duration=candidate.end - candidate.start,
         ass_name=ass_path.name,
         framing=framing,
+        width=width,
+        height=height,
+        quality=quality,
         encoder=choose_encoder(),
+        filter_threads=max(1, min(8, (os.cpu_count() or 4) - 2)),
         crop_w=plan.crop_w if plan else 0,
         crop_expr=plan.expression() if plan else "",
     )
     if progress:
-        detail = f"{spec.encoder} · {framing}"
+        detail = f"{spec.encoder} · {framing} · {quality}"
         if plan:
             detail += f" · {len(plan.knots)} knot crop"
         progress("render", 0.35, detail)
@@ -135,6 +157,9 @@ def render_clip(
         "pages": len(pages),
         "style": style_summary(style),
         "framing": framing,
+        "quality": quality,
+        "width": width,
+        "height": height,
         "encoder": spec.encoder,
         "crop": plan.summary() if plan else None,
     }

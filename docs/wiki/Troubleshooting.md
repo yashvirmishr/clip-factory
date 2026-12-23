@@ -19,6 +19,8 @@ $env:PYTHONPATH = "backend"
 
 **The page loads but every request fails.** Vite may have chosen port 5174 because 5173 was busy. The API only allows the two configured development origins on port 5173. Stop the other Vite process and restart, or open the instance actually on 5173.
 
+**The monitor says "Preview unavailable".** The player streams a small 720p copy built beside the analysis. A copy left half-written by an interrupted run is ignored on the next request and rebuilt, either by a new analysis or by `POST /api/sources/{id}/proxy`; only a complete encode is served. If it still fails, the source file itself has moved: **Source actions → Relink file…** points the app at it again.
+
 **The port is already in use.** Another backend is still running. Stop it, or start this one with `--port 8757` and change the proxy target in `web/vite.config.ts`.
 
 **Electron says `app is undefined`.** `ELECTRON_RUN_AS_NODE=1` is set in the shell. Unset it for that command.
@@ -64,9 +66,10 @@ $env:PYTHONPATH = "backend"
 
 ## Setup and the tour
 
-**The tour is gone.** It runs once on a fresh install. Open **Help → Take the
-tour** (or the command palette, "Take the tour"). Progress resumes where you
-stopped; after the last step it starts from the top.
+**The tour is gone.** It runs once per install: the "seen" flag is stored with
+the app data, so opening the same install as `localhost`, `127.0.0.1` or the
+desktop app does not bring it back. Open **Help → Take the tour** (or the
+command palette, "Take the tour") to replay it.
 
 **Setup says it needs a speech program.** Two separate things are required: a
 speech model and the `whisper-cli` program. Setup installs the program on

@@ -96,7 +96,7 @@ def test_crop_framing_graph_scales_and_burns():
     )
     graph = build_filter_graph(spec)
     assert "scale=1080:1920" in graph
-    assert "crop=1080:1920" in graph
+    assert "crop=w='min(iw,ih*9/16)'" in graph
     assert "ass=c.ass" in graph
     assert "gblur" not in graph
 
@@ -109,6 +109,7 @@ def test_blur_framing_graph_composites_two_layers():
     graph = build_filter_graph(spec)
     assert "split=2" in graph
     assert "gblur" in graph
+    assert "scale=270:480" in graph  # blur runs on 1/16th of the pixels
     assert "overlay=(W-w)/2:(H-h)/2" in graph
     assert graph.endswith("[v]")
 
@@ -125,6 +126,29 @@ def test_args_seek_before_input_and_bound_duration():
     assert "loudnorm=I=-14.0" in " ".join(args)
     assert "-movflags" in args and "+faststart" in args
     assert "C:/media in.mp4" in args
+
+
+def test_draft_skips_loudness_and_faststart():
+    spec = RenderSpec(
+        src="in.mp4", out="out.mp4", start=0.0, duration=10.0,
+        ass_name="c.ass", encoder="libx264", quality="draft", width=720, height=1280,
+    )
+    args = build_args(spec)
+    assert "loudnorm" not in " ".join(args)
+    assert "-movflags" not in args
+    assert "-preset" in args and args[args.index("-preset") + 1] == "ultrafast"
+    assert "-b:a" in args and args[args.index("-b:a") + 1] == "160k"
+
+
+def test_high_quality_slows_the_encoder_and_keeps_normalisation():
+    spec = RenderSpec(
+        src="in.mp4", out="out.mp4", start=0.0, duration=10.0,
+        ass_name="c.ass", encoder="libx264", quality="high",
+    )
+    args = build_args(spec)
+    assert args[args.index("-preset") + 1] == "medium"
+    assert "loudnorm" in " ".join(args)
+    assert "+faststart" in args
 
 
 def test_hardware_encoders_get_their_own_flags():

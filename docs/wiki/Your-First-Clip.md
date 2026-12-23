@@ -5,9 +5,9 @@ a tour, and every step can be skipped.
 
 ## 1. One long video in
 
-Open the **Library** area. Press **Add source** for a file or a link, or press
-**Demo stream**. The demo is a real video that needs no models, so it is the
-fastest way to see the whole shape of the app.
+Open the **Library** area and press **Add source**. Drop a file onto the window
+or pick one from disk, or paste a Twitch or YouTube VOD link. The app reads
+whatever you give it and keeps it, so the same video works on every later launch.
 
 ## 2. Is this computer ready?
 
@@ -25,9 +25,12 @@ Nothing here blocks you. Press **Continue** and fix what you like later, from
 
 ## 3. Let it watch the whole thing
 
-Open **Clips** and press **Analyze** in the header. The status bar names the current step in plain words:
-Listening, Reading speech, Finding moments, Scoring, Picking clips. A four-minute
-video takes under a minute on a laptop.
+Open **Clips** and press **Analyze** in the header. Before it starts, the source
+panel names the expected cost and its range; the estimate comes from measured
+runs on this machine, not a guess. During the run a bar across the top and the
+status bar both name the current step in plain words: Listening, Reading speech,
+Finding moments, Scoring, Picking clips, with a live elapsed and remaining
+clock. A four-minute video takes under a minute on a laptop.
 
 ## 4. Read what it found
 

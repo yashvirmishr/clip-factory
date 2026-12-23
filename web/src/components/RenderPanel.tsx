@@ -15,6 +15,9 @@ interface Preset {
 interface RenderResult {
   url: string
   filename: string
+  quality?: string
+  width?: number
+  height?: number
   /** Absolute local path; publishing uploads this, not the URL. */
   path?: string
   duration: number
@@ -42,6 +45,18 @@ const FRAMING_HINT: Record<string, string> = {
   crop: 'Centre crop with no tracking.',
 }
 
+const QUALITIES = [
+  { value: 'draft', label: 'Draft' },
+  { value: 'standard', label: 'Standard' },
+  { value: 'high', label: 'Best' },
+]
+
+const QUALITY_HINT: Record<string, string> = {
+  draft: '720 × 1280 · fastest, for checking timing. Audio is not normalised.',
+  standard: '1080 × 1920 · delivery master, normalised audio.',
+  high: '1080 × 1920 · slower encode, cleanest master.',
+}
+
 interface RenderPanelProps {
   sourceId: string
   clipId: string
@@ -57,6 +72,7 @@ export function RenderPanel({ sourceId, clipId, rank, request, onNotify, onRende
   const [preset, setPreset] = useState(getCaptionPreset)
   const [clipStyle, setClipStyle] = useState<string | null>(null)
   const [framing, setFraming] = useState('auto')
+  const [quality, setQuality] = useState('standard')
   const [faceHint, setFaceHint] = useState('')
   const [plan, setPlan] = useState<{
     method: string
@@ -176,7 +192,7 @@ export function RenderPanel({ sourceId, clipId, rank, request, onNotify, onRende
     setError(null)
     setResult(null)
     try {
-      const job = await api.renderClip(sourceId, clipId, preset, framing, force)
+      const job = await api.renderClip(sourceId, clipId, preset, framing, quality, force)
       setJobId(job.id)
     } catch (failure) {
       setError((failure as Error).message)
@@ -299,6 +315,18 @@ export function RenderPanel({ sourceId, clipId, rank, request, onNotify, onRende
           ) : null}
         </div>
 
+        <div className="field-block">
+          <span className="field-label">Render quality</span>
+          <Segmented
+            size="sm"
+            ariaLabel="Render quality"
+            value={quality}
+            onChange={setQuality}
+            options={QUALITIES}
+          />
+          <span className="field-hint">{QUALITY_HINT[quality]}</span>
+        </div>
+
         {running ? (
           <div className="render-progress" role="status">
             <div className="meter" aria-hidden="true">
@@ -343,6 +371,13 @@ export function RenderPanel({ sourceId, clipId, rank, request, onNotify, onRende
               <div>
                 <dt>Framing</dt>
                 <dd>{result.crop ? `${result.crop.knots.length} knots` : 'static'}</dd>
+              </div>
+              <div>
+                <dt>Quality</dt>
+                <dd>
+                  {result.quality ?? quality}
+                  {result.width ? ` · ${result.width}×${result.height}` : ''}
+                </dd>
               </div>
               <div>
                 <dt>Source</dt>

@@ -32,8 +32,8 @@ It ingests a VOD, finds sentence-bounded moments, rejects the obvious failures, 
 
 ## One clip, end to end
 
-1. **Add a source.** Add a local file, paste a Twitch or YouTube VOD URL, or generate the demo stream.
-2. **Analyze.** The pipeline transcribes, builds candidate windows, runs gates, scores and selects.
+1. **Add a source.** Drop in a local file or paste a Twitch or YouTube VOD URL.
+2. **Analyze.** The source panel predicts the run and its range; a bar across the top and the status bar track it live. The pipeline transcribes, builds candidate windows, runs gates, scores and selects.
 3. **Read the reel.** Clips are ranked, searchable and filterable. Each one shows its score and hook.
 4. **Review.** Approve, reject with a reason, rewrite the hook, nudge the trim.
 5. **Check the monitor.** Captions, 9:16 guides, loop and frame stepping sit in one transport.
@@ -45,7 +45,7 @@ It ingests a VOD, finds sentence-bounded moments, rejects the obvious failures, 
 
 | Area | Current capability |
 |---|---|
-| Sources | Local video, HTTP(S) VODs through `yt-dlp`, demo stream, SRT/VTT through the API, optional Twitch chat replay |
+| Sources | Local video, HTTP(S) VODs through `yt-dlp`, SRT/VTT through the API, optional Twitch chat replay |
 | Analysis | whisper.cpp or imported subtitles, sentence-bounded windows, scene-cut snapping, deterministic gates, optional LLM shortlist scoring |
 | Review | Ranked reel, filters, search, grid/list views, scorecard, signals, gates, hook editing, trim controls |
 | Monitor | Source preview, caption overlay, hook overlay, 9:16 guides, loop, frame and second stepping |

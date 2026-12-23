@@ -17,6 +17,30 @@ Press **Sync** after publishing, or let the weekly loop do it. A post needs 24 h
 
 The tab shows each account's baseline — eligible posts, median views and median engagement — then the recent posts with views, engagement rate and a **win**, **miss** or **settling** pill. Something that is still settling has no label yet and contributes nothing to training; `GET /api/accounts/{id}/overview` also reports whether the account has enough labelled posts.
 
+## What survives a restart
+
+Most of what the app learns lives in `data/clipper.sqlite3`, not the browser, so it
+outlives a closed window, a different address and a rebuild:
+
+| Remembered | Where |
+|---|---|
+| Your selection: last source, last clip, last area | the `session` key in `state` |
+| Preferences: clips per source, target platform, caption style | same `session` record |
+| Approve/reject decisions and what they trained | `decisions` table |
+| Posts, snapshots and engagement labels | publishing tables |
+| Promoted models and every failed attempt | model history tables |
+| How long analysis really took versus what was promised | `estimate_predictions` and `estimate_ratios` in `state` |
+
+The interface used to keep the selection in `localStorage`, which is scoped to one
+origin. Opening the app at `127.0.0.1`, at `localhost`, or inside the desktop shell
+gave three separate memories and it looked like the app had forgotten everything.
+`GET /api/session` and `POST /api/session` now own that record; the browser copy is
+only a warm start cache and the server copy wins. A reload, or a second window on a
+different address, resumes what you were doing.
+
+An analysis that is still running also survives a reload: the page re-reads
+`GET /api/jobs` and re-attaches to the live job instead of showing nothing while a
+CPU-heavy run continues in the background.
 ## Two different learners
 
 ### What you approve

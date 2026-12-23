@@ -150,7 +150,7 @@ def test_auto_framing_without_a_plan_falls_back_to_centre_crop():
     # "auto" means a crop. Without a plan it is a still centre crop, not the
     # blur pad the user did not choose.
     assert "gblur" not in graph
-    assert "crop=1080:1920" in graph
+    assert "crop=w='min(iw,ih*9/16)'" in graph
 
 
 def _face_box(cx: float, cy: float = 90.0, w: float = 60.0, h: float = 70.0):

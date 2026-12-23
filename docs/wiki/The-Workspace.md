@@ -97,6 +97,74 @@ TikTok and Instagram and shows measured posts. **Performance** holds the re-rank
 warnings, clip quality and the local learning dataset. See
 [Publishing](Publishing.md) and [Learning from your posts](Learning.md).
 
+## Watching a long analysis
+
+Before you start, the source panel names the cost: "10 min on this machine,
+possibly 8 min to 29 min." The middle figure is the expected run and the outer
+two are the honest range, because transcription cost follows how much is
+*said*, not how long the file is. A talk-dense hour can cost four times what
+a quiet one does, so a single number would be a lie. See the estimator section
+of `docs/perf-baseline.md` for the measurements behind it, and note that every
+figure assumes the machine is otherwise idle.
+
+Once a run starts, progress appears twice on purpose: a bar across the top of
+the workspace and the summary in the status bar. Both report the same clock,
+`elapsed · remaining · total`, and that clock is wall time, so it keeps moving
+while a single stage is busy rather than freezing until the next update.
+
+| Part of the bar | What it tells you |
+|---|---|
+| Five stage labels | Listening, reading speech, finding moments, scoring, picking clips |
+| Filled portion | Overall position, weighted by how long each stage really takes |
+| `elapsed · remaining · total` | Wall clock, live |
+| Detail line | The exact step, including `transcribed 7/14 chunks` |
+| **Cancel** | Stops the run; a cache already written is kept |
+
+Long transcription reports once per 12-minute chunk, so the chunk counter is
+the finer-grained signal during that stage. Reloading the page does not lose
+the run: the app re-attaches to it. Closing the app stops it, because the
+work happens in the local server.
+
+### The activity card
+
+A bar says how far along a stage is. It cannot say what the run is *doing*,
+which is the only question anyone has during a ten-minute wait. So a card
+opens in the bottom-right corner for long runs and answers it directly:
+
+| Part of the card | What it tells you |
+|---|---|
+| Stage name and step | The phase being worked on, and the exact step inside it |
+| `elapsed` | A clock that ticks every half second from the server's last report |
+| `about N left` | What remains of the pre-flight estimate; after it passes, the card says how far past it you are |
+| Stage rail | The five stages, with the current one lit |
+| **What it has found** | A log of real numbers from the run, newest last |
+
+Every line in the log comes from the backend as it is computed, so it is a
+record of what happened rather than an animation standing in for one:
+
+```
+67% of the audio track is speech
+10,826 words in 1,405 utterances, heard as en
+900 sentence-aligned moments
+121 of 900 survived the gates
+judging the top 30 distinct moments
+weighing: "Holy shit, this is sick . Pop off . Okay . - Can you change my mouse ..."
+kept 10, dropped 20 for overlap or quality
+```
+
+During transcription the log gains a line per finished chunk -
+`listened to 24:00 of 2:46:49 (2/14 chunks)` - which is the most honest answer
+to "how much longer" that the run can give. During scoring it quotes the
+moment the model is judging, which is as close to seeing it think as a local
+run gets.
+
+The card is not a dialog: it does not block the workspace, and analysis keeps
+running behind it. **Hide** collapses it back to the bar, where **Details**
+brings it back. The card also stays readable after a run ends, so a finished
+or failed run can be reviewed rather than just disappearing.
+
+Each finished run is scored against what was predicted for it, and the median
+of recent ratios quietly corrects later estimates for this machine.
 ## Status bar
 
 The bottom rail reports the current activity and progress, the selected source

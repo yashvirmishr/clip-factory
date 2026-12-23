@@ -57,7 +57,6 @@ Base URL: `http://127.0.0.1:8756/api` in development and with `scripts/run.cmd`.
 | GET | `/api/sources` | List sources with `analyzed`, `clip_count`, `reel_quality`, `available` and `deletable` |
 | POST | `/api/sources` | Register a local path synchronously |
 | POST | `/api/sources/url` | Download an HTTP(S) VOD as a job |
-| POST | `/api/demo` | Generate and register the demo stream |
 | GET | `/api/sources/{id}` | One source |
 | DELETE | `/api/sources/{id}?delete_file=false` | Forget a source; delete its media only when asked |
 | POST | `/api/sources/{id}/relink` | Point a source at its moved file, keeping its analysis |
@@ -65,14 +64,17 @@ Base URL: `http://127.0.0.1:8756/api` in development and with `scripts/run.cmd`.
 | GET | `/api/sources/{id}/chat` | Chat coverage and origin |
 | POST | `/api/sources/{id}/chat/fetch` | Fetch Twitch chat replay as a job |
 | POST | `/api/sources/{id}/analyze` | Run analysis as a job |
-| GET | `/api/jobs` | The 20 most recent jobs |
-| GET | `/api/jobs/{id}` | One job and its result |
+| GET | `/api/sources/{id}/estimate` | Predicted wall time with a low/high band and the assumptions behind it |
+| GET | `/api/session` | What to resume: last source, clip, area and preferences |
+| POST | `/api/session` | Merge a patch into the saved session |
+| GET | `/api/jobs` | The 20 most recent jobs, including `elapsed` wall time |
+| GET | `/api/jobs/{id}` | One job and its result; `facts` lists what the run has found so far |
 | GET | `/api/jobs/{id}/events` | SSE stream: a frame per change, then the result |
 | GET | `/api/sources/{id}/analysis?shape=reel` | The stored analysis, or 404 |
 | GET | `/api/sources/{id}/peaks?buckets=1400` | Min/max peak envelope, 50–4000 buckets |
 | GET | `/api/sources/{id}/thumb?t=0&w=320` | One JPEG still, cached on disk |
 | POST | `/api/sources/{id}/proxy` | Build the preview proxy as a job |
-| GET | `/api/media/{id}?proxy=1` | Stream the browsing proxy instead of the source |
+| GET | `/api/media/{id}?proxy=1` | Stream the browsing proxy instead of the source; only a finished proxy is served |
 | POST | `/api/sources/preview` | Inspect a URL without downloading it |
 | GET | `/api/sources/{id}/tracks` | Caption tracks available for a fetched source |
 | POST | `/api/sources/{id}/subtitles` | Download one caption track as a job |
@@ -301,6 +303,9 @@ The API rejects publishing when the credential store is unavailable rather than 
 | GET | `/api/models` | Manifest, install state, active model, fit |
 | POST | `/api/models/{id}/download` | Download as a job |
 | POST | `/api/models/{id}/activate` | Activate a downloaded model |
+| POST | `/api/models/custom` | Register a custom model by URL (`label`, `kind`, `url`, `filename`, optional `size_gb` and `sha256`) |
+| DELETE | `/api/models/{id}` | Remove a custom model and its file; 409 if it is in use |
+| POST | `/api/models/{id}/verify` | Check the file on disk: size, header, checksum and, for ASR, a whisper-cli load test |
 
 Activation persists in `config.json` and survives restart. A model that is not installed returns 409; an unknown id returns 404.
 
@@ -335,7 +340,7 @@ The personal model's gate is code, not an API option: 30 full-feature posts, 10 
 | 401 | The account's token expired or was revoked; reconnect it |
 | 404 | Source, clip, job, render, model or account not found; analysis or peaks not built |
 | 409 | URL import without yt-dlp, no ranked clips to export, model not downloaded, retry of a running or finished upload, activation of a model that failed its gate, runner address set by `CLIPPER_LLAMA_URL` |
-| 500 | ffmpeg missing, malformed peaks artifact, demo generation failure |
+| 500 | ffmpeg missing, malformed peaks artifact, render failure |
 | 502 | The platform's analytics or upload API failed; `detail` carries the platform's message and `code` |
 | 503 | The operating system credential store is unavailable, so connecting an account is refused |
 

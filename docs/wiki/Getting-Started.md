@@ -152,10 +152,12 @@ If no ASR model or whisper binary is installed, transcription falls back to an A
 
 Open **Hardware & models** from the rail's **Settings** menu, the setup banner, or **File → Hardware & models**.
 
-The dialog reports CPU, memory, GPU, CUDA/Vulkan, free disk, ffmpeg and the recommended tier. The **Programs** section installs ffmpeg and whisper.cpp; the **Models** section lists curated ASR, VAD, scoring and face-tracking files with size, fit and install state.
+The dialog reports CPU, memory, GPU, CUDA/Vulkan, free disk, ffmpeg and the recommended tier. The **Models** shelf lists ASR, VAD, scoring and face-tracking files as cards, with a count of what is installed, what it occupies on disk, and which speech model is listening. Filter by kind or type to find one. The **Programs** section installs ffmpeg and whisper.cpp.
 
 - Downloads are resumable and leave a SHA-256 checksum beside the file.
+- **Check** asks the file itself, not the list: is it present and readable, does the header match the kind (ggml/GGUF/ONNX), does the recorded checksum still match, and — for speech models — does `whisper-cli` actually load it and transcribe a one-second test tone. Each result is listed separately, and **Check installed** runs them in sequence.
 - **Activate** points the pipeline at a downloaded model and persists the choice.
+- **Add model** registers anything else you trust: a name, kind, http(s) download URL and file name, with an optional size and SHA-256. Custom entries live in `models/custom-models.json`, download like the shipped ones, and are checked against your SHA-256 when one is given. Remove one with the bin on its card; the file goes with it. A 64-character SHA-256 is the only way to prove a download is the file you intended — without one, Check can only confirm the bytes have not changed since download.
 - For any language other than English, download a **multilingual** Whisper model; an `.en` model only ever produces English, whatever language the analysis asks for.
 - **Face tracking (YuNet)** has no Activate button: install it and the render picks it up. It also needs `opencv-python-headless` from `requirements-optional.txt`; without that package the app reports why it is not in use.
 - whisper.cpp is not bundled. **Programs → Install whisper.cpp** fetches the pinned Windows build; otherwise put `whisper-cli.exe` in `<data>\bin` or on `PATH`. The dialog reports when the binary is missing.
@@ -176,7 +178,7 @@ Set `CLIPPER_DATA_DIR` to override it. The directory contains:
 | `clipper.sqlite3` | Sources, analyses, decisions, edits, accounts and post metrics, the publish queue, trained models and state |
 | `media/` | Source video downloaded from URLs; local files are referenced in place, not copied |
 | `artifacts/` | Per-source transcripts, peaks, signals and candidate artifacts |
-| `models/` | Downloaded model files and checksums |
+| `models/` | Downloaded model files, their checksums, and `custom-models.json` for models you added yourself |
 | `renders/` | Rendered MP4 masters |
 | `bin/` | Installed or hand-placed binaries such as `ffmpeg` and `whisper-cli`; first on `PATH` |
 | `config.json` | Optional settings overrides |

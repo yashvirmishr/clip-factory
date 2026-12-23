@@ -11,6 +11,7 @@
   flex-direction: column;
   min-height: 0;
   overflow: hidden;
+  position: relative; /* drop-overlay frame is positioned against the panel */
   background: var(--paper);
   color: var(--ink);
 }
@@ -305,6 +306,24 @@
   font-size: var(--fs-xs);
   line-height: 1.45;
   color: var(--ink-3);
+}
+
+/* Drop target: a dashed frame over the whole panel, drawn only while a file is
+   over it so the resting Library layout does not change. */
+.library[data-dragging='true']::after {
+  content: 'Drop to add this video';
+  position: absolute;
+  inset: 6px;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  border: 2px dashed color-mix(in srgb, var(--accent) 55%, transparent);
+  border-radius: var(--r);
+  background: color-mix(in srgb, var(--panel) 82%, transparent);
+  color: var(--ink-2);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  pointer-events: none;
 }
 
 /* --- rows ---------------------------------------------------------------- */
@@ -717,6 +736,32 @@
   color: var(--ink-3);
   font-size: var(--fs-sm);
   line-height: 1.45;
+}
+
+/* Runtime estimate shown beside the Analyze prompt on an unanalyzed source. */
+.library .library-note .library-eta {
+  flex: 1 0 100%;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.library .library-note .library-eta svg {
+  align-self: center;
+  flex: none;
+  color: var(--ink-3);
+}
+
+.library .library-note .library-eta strong {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+/* The low/high band is secondary to the headline figure. */
+.library .library-note .library-eta-range {
+  color: var(--ink-3);
 }
 
 .library .library-note p {

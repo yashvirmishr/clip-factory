@@ -1,7 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { api, formatTime, formatTimecode, pollUntilDone, watchJob } from './api'
+import { api, formatClock, formatTime, formatTimecode, pollUntilDone, watchJob } from './api'
 import type {
   Analysis,
+  Estimation,
   ChatStatus,
   Clip,
   Hardware,
@@ -23,6 +24,7 @@ import { Reel, REJECT_REASONS, type ClipFilter, type ClipSort, type ClipView } f
 import { Timeline } from './components/Timeline'
 import { RelinkDialog, RemoveDialog } from './components/SourceDialogs'
 import { UrlSheet, type UrlChoice } from './components/UrlSheet'
+import { WorkScreen } from './components/WorkScreen'
 import { CommandPalette } from './workspace/CommandPalette'
 import { ContextMenu } from './workspace/ContextMenu'
 import { Icon } from './workspace/Icon'
@@ -130,7 +132,7 @@ const DEFAULT_LAYOUT: LayoutState = {
 }
 
 const MENUS: MenuDefinition[] = [
-  { id: 'file', label: 'File', items: ['file.import', 'file.demo', 'file.fetchChat', '-', 'file.exportBundle', '-', 'file.setup'] },
+  { id: 'file', label: 'File', items: ['file.import', 'file.fetchChat', '-', 'file.exportBundle', '-', 'file.setup'] },
   {
     id: 'edit',
     label: 'Edit',
@@ -222,9 +224,15 @@ export default function App() {
   )
   const hydratedSourceRef = useRef<string | null>(null)
   const [analysis, setAnalysis] = useState<Analysis | null>(null)
+  // Pre-flight runtime estimate for the selected source. Held here rather than
+  // in the Library so the status bar can compare elapsed against it mid-run.
+  const [estimate, setEstimate] = useState<Estimation | null>(null)
   const [learn, setLearn] = useState<LearnState | null>(null)
   const [peaks, setPeaks] = useState<Peaks | null>(null)
   const [job, setJob] = useState<JobState | null>(null)
+  // The work screen is open for a long run, and stays wherever the user put it
+  // for the rest of that run.
+  const [workOpen, setWorkOpen] = useState(false)
   const [chat, setChat] = useState<ChatStatus | null>(null)
   const [selectedClipId, setSelectedClipId] = useState<string | null>(null)
   const [verdicts, setVerdicts] = useState<Record<string, Verdict>>({})
@@ -239,6 +247,11 @@ export default function App() {
   const [setupOpen, setSetupOpen] = useState(false)
   // First-run tour: progress is persisted, readiness is fetched on demand.
   const tour = useTour()
+  // A durable "already seen" bit lives with the app data, not this browser
+  // profile: the same install is opened as localhost, 127.0.0.1 and the
+  // desktop shell, and each origin has its own localStorage.
+  const [tourSeen, setTourSeen] = useState<boolean | null>(null)
+  const tourSeenSent = useRef(false)
   const [readiness, setReadiness] = useState<Readiness | null>(null)
   const [readinessError, setReadinessError] = useState<string | null>(null)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
@@ -403,6 +416,23 @@ export default function App() {
     void refreshLearn()
   }, [engine, refreshSources, refreshLearn])
 
+  // The install's own memory wins over this origin's localStorage. Somebody who
+  // opened the shell yesterday and localhost today should get the same source,
+  // because the two origins share a database and nothing else.
+  const sessionApplied = useRef(false)
+  useEffect(() => {
+    if (engine !== 'online' || sessionApplied.current) return
+    sessionApplied.current = true
+    api
+      .session()
+      .then((stored) => {
+        if (stored.source_id) setSelectedSourceId(stored.source_id)
+      })
+      .catch(() => {
+        // Offline or a first launch: the localStorage value is still a fallback.
+      })
+  }, [engine, setSelectedSourceId])
+
   useEffect(() => {
     if (sources.length === 0) return
     const target =
@@ -412,6 +442,32 @@ export default function App() {
     if (hydratedSourceRef.current === target.id) return
     void selectSource(target.id, true)
   }, [sources, selectedSourceId, selectSource])
+
+  // Write the selection back so the next launch - from any origin - resumes.
+  useEffect(() => {
+    if (engine !== 'online' || !selectedSourceId) return
+    void api.saveSession({ source_id: selectedSourceId }).catch(() => {
+      /* remembering is best-effort; never surface this as a failure */
+    })
+  }, [engine, selectedSourceId])
+
+  // Re-adopt a run that outlived the page. Without this a reload during a
+  // ten-minute analysis left the work running with no progress shown, so the
+  // only honest thing the UI could say was nothing.
+  const adoptedJob = useRef(false)
+  useEffect(() => {
+    if (engine !== 'online' || adoptedJob.current) return
+    adoptedJob.current = true
+    void api
+      .jobs()
+      .then((running) => {
+        const live = running.find((item) => item.status === 'running' || item.status === 'queued')
+        if (live && !job) setJob(live)
+      })
+      .catch(() => {
+        /* nothing to adopt */
+      })
+  }, [engine, job])
 
   // Clamp the persisted inspector width once, so a layout saved on a larger
   // display still opens as a working window on a smaller one.
@@ -487,6 +543,27 @@ export default function App() {
   )
 
   const selectedSource = sources.find((source) => source.id === selectedSourceId) ?? null
+
+  // Price the selected source before Analyze is pressed, and re-price when the
+  // analysis state changes (a finished run leaves a warm transcript behind).
+  useEffect(() => {
+    const id = selectedSourceId
+    setEstimate(null)
+    if (!id) return
+    let live = true
+    api
+      .sourceEstimate(id)
+      .then((payload) => {
+        if (live) setEstimate(payload.estimate)
+      })
+      .catch(() => {
+        // The estimate is advisory; a failure just hides it.
+        if (live) setEstimate(null)
+      })
+    return () => {
+      live = false
+    }
+  }, [selectedSourceId, analysis])
   const fps = selectedSource?.fps || 30
   const duration = selectedSource?.duration ?? 0
   // Browsing uses the 720p copy when one exists; the API falls back to the master.
@@ -504,6 +581,27 @@ export default function App() {
   const labeling = busy || ingesting
   const shownPhases = job?.kind === 'chat' ? CHAT_PHASES : job?.kind === 'download' ? [{ id: 'download', label: 'Download', stages: ['download', 'ingest', 'fetch'] }] : PHASES
   const phases = phaseStates(job, shownPhases)
+
+  // Open the work screen once per job, and only for work long enough that a
+  // thin bar is not an answer. Hiding it does not reopen it on the next tick,
+  // because the job id is what changed, not the progress.
+  //
+  // The "seen" marker is cleared whenever there is no job, so a new run always
+  // opens the screen - including one that starts and finishes inside a single
+  // poll, where a stale marker would otherwise swallow it.
+  const seenJobRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (!job) {
+      seenJobRef.current = null
+      setWorkOpen(false)
+      return
+    }
+    if (seenJobRef.current !== job.id) {
+      seenJobRef.current = job.id
+      const long = job.kind === 'analyze' || job.kind === 'download' || job.kind === 'proxy'
+      setWorkOpen(long && (job.status === 'running' || job.status === 'queued'))
+    }
+  }, [job])
 
   // Captions are shared by the inspector and the program monitor.
   useEffect(() => {
@@ -712,21 +810,6 @@ export default function App() {
     [ingestPath, refreshSources, selectSource, pushToast, startUrlIngest, urlLanguages.length],
   )
 
-  const handleDemo = useCallback(async () => {
-    setIngesting(true)
-    try {
-      pushToast('info', 'Building a demo stream…')
-      setJob(null)
-      const source = await api.createDemo()
-      await refreshSources()
-      await selectSource(source.id)
-      pushToast('ok', 'Demo stream ready — press Analyze')
-    } catch (error) {
-      pushToast('error', `Demo failed: ${(error as Error).message}`)
-    } finally {
-      setIngesting(false)
-    }
-  }, [refreshSources, selectSource, pushToast])
 
   const handleVerdict = useCallback(
     async (clipId: string, verdict: Verdict, reason = '') => {
@@ -836,13 +919,16 @@ export default function App() {
 
   const tourProgress = useMemo(
     () => ({
-      source: Boolean(selectedSourceId),
+      // A remembered selection can point at a source the library no longer
+      // has (the list is app data, the selection is per browser). The add step
+      // follows the live library instead, or it skips itself on an empty one.
+      source: sources.length > 0,
       analysis: Boolean(analysis),
       clip: Boolean(selectedClip),
       verdict: Boolean(selectedClip && verdicts[selectedClip.id]),
       render: false,
     }),
-    [selectedSourceId, analysis, selectedClip, verdicts],
+    [sources.length, analysis, selectedClip, verdicts],
   )
 
   // A step that names a fact advances by itself once that fact is true, so the
@@ -854,13 +940,63 @@ export default function App() {
     return () => window.clearTimeout(timer)
   }, [tour.state.status, tour.step.doneWhen, tourProgress, tour.next])
 
+  const markTourSeen = useCallback(() => {
+    if (tourSeenSent.current) return
+    tourSeenSent.current = true
+    setTourSeen(true)
+    void api.setOnboarding(true).catch(() => {
+      // Offline is not a reason to ask again in this profile; a later session
+      // can retry when the sidecar answers.
+      tourSeenSent.current = false
+    })
+  }, [])
+
+  // Skipping or closing is a decision: it stops the automatic first-run card,
+  // while Help -> Take the tour still replays it on request.
+  const dismissTour = useCallback(() => {
+    tour.close()
+    markTourSeen()
+  }, [tour.close, markTourSeen])
+
+  useEffect(() => {
+    if (engine !== 'online') return
+    let live = true
+    api
+      .onboarding()
+      .then((payload) => {
+        if (!live) return
+        setTourSeen((current) => (current === true ? true : payload.tour_seen))
+      })
+      .catch(() => {
+        // An unreachable sidecar cannot remember anything; fall back to this
+        // origin's own state so a fresh install still gets its tour.
+        if (live) setTourSeen(false)
+      })
+    return () => {
+      live = false
+    }
+  }, [engine])
+
+  // Reaching the end by any route (button, arrow key, or finish) is the same
+  // as skipping: the install has seen the tour.
+  useEffect(() => {
+    if (tour.state.status !== 'done' || tourSeen === true) return
+    markTourSeen()
+  }, [tour.state.status, tourSeen, markTourSeen])
+
   // A brand-new install with no sources gets the tour by itself, once.
   useEffect(() => {
     if (tour.state.status !== 'unseen' || startedEmpty !== true) return
+    if (tourSeen !== false) return
     if (engine !== 'online' || sources.length > 0 || setupOpen) return
-    const timer = window.setTimeout(() => tour.start(), 900)
+    // Showing it counts as seeing it: closing the window mid-card must not
+    // make the next launch (or another origin) start over from step one.
+    const timer = window.setTimeout(() => {
+      tour.start()
+      markTourSeen()
+    }, 900)
     return () => window.clearTimeout(timer)
-  }, [tour.state.status, engine, sources.length, setupOpen, startedEmpty, tour.start])
+  }, [tour.state.status, tourSeen, engine, sources.length, setupOpen, startedEmpty, tour.start, markTourSeen])
 
   const onTourAction = useCallback(
     (action: TourActionId) => {
@@ -868,9 +1004,7 @@ export default function App() {
         case 'next':
           tour.next()
           return
-        case 'demo':
-          void handleDemo()
-          return
+
         case 'analyze':
           void runAnalyze(false)
           return
@@ -897,7 +1031,6 @@ export default function App() {
     [
       tour.next,
       tour.finish,
-      handleDemo,
       runAnalyze,
       clips,
       selectClip,
@@ -1033,7 +1166,6 @@ export default function App() {
   const commands = useMemo<Record<string, AppCommand>>(() => {
     const list: AppCommand[] = [
       { id: 'file.import', label: 'Import source…', group: 'File', icon: 'upload', keywords: 'add ingest file path', run: () => focusField('ingest') },
-      { id: 'file.demo', label: 'Generate demo stream', group: 'File', icon: 'sparkles', keywords: 'sample test', run: () => void handleDemo() },
       {
         id: 'file.fetchChat',
         label: 'Fetch chat replay',
@@ -1143,7 +1275,6 @@ export default function App() {
     fetchChat,
     focusField,
     fps,
-    handleDemo,
     handleVerdict,
     labeling,
     layout.centreTab,
@@ -1452,10 +1583,29 @@ export default function App() {
         : selectedSourceId
           ? 'Ready'
           : 'No source'
+  // Elapsed against the pre-flight estimate, so a long run says where it is
+  // rather than only what stage it reached. The estimate is absent for cached
+  // analysis and for sources the sidecar could not price; then only elapsed.
+  const jobElapsed = busy && job ? Math.max(0, job.elapsed || 0) : 0
+  const jobTotal = busy ? (estimate?.seconds ?? 0) : 0
+  const jobRemaining = jobTotal > 0 ? Math.max(0, jobTotal - jobElapsed) : 0
+  // Past the estimate the run is simply slower than predicted; '0s left' would
+  // read as though it were about to finish.
+  const jobClock =
+    jobTotal > 0
+      ? jobRemaining > 5
+        ? `${formatClock(jobRemaining)} left of ${formatClock(jobTotal)}`
+        : 'longer than estimated'
+      : null
+  const elapsedLabel = busy && job
+    ? [ `${formatClock(jobElapsed)} elapsed`, jobClock ].filter(Boolean).join(' · ')
+    : null
   const statusDetail = ingesting
     ? 'reading the source'
     : busy
-      ? job?.detail || `${Math.round((job?.pct ?? 0) * 100)}%`
+      ? [job?.detail || `${Math.round((job?.pct ?? 0) * 100)}%`, elapsedLabel]
+          .filter(Boolean)
+          .join('  ·  ')
       : job?.status === 'error'
         ? job?.error
         : undefined
@@ -1564,6 +1714,12 @@ export default function App() {
             {job.status === 'error' ? job.error : `${job.detail || job.stage}`}
           </span>
           <span className="job-pct num">{Math.round(job.pct * 100)}%</span>
+          {jobClock ? <span className="job-time num">{jobClock}</span> : null}
+          {!workOpen ? (
+            <button type="button" className="btn sm ghost job-details" onClick={() => setWorkOpen(true)}>
+              Details
+            </button>
+          ) : null}
           {job.status === 'queued' || job.status === 'running' ? (
             <button
               type="button"
@@ -1579,6 +1735,17 @@ export default function App() {
             <i style={{ width: `${Math.round(job.pct * 100)}%` }} />
           </span>
         </div>
+      ) : null}
+
+      {job && workOpen ? (
+        <WorkScreen
+          job={job}
+          phases={shownPhases}
+          phaseStates={phases}
+          total={estimate?.seconds ?? null}
+          onHide={() => setWorkOpen(false)}
+          onCancel={() => void cancelJob()}
+        />
       ) : null}
 
       {rejectingClip ? (
@@ -1620,7 +1787,13 @@ export default function App() {
             onSelect={(source) => void selectSource(source.id)}
             onIngestPath={setIngestPath}
             onIngest={() => void handleIngest()}
-            onDemo={() => void handleDemo()}
+            onIngestFile={(path) => {
+              // Browse and a dropped file both arrive here already resolved to a
+              // real path, so they skip the URL-preview branch entirely.
+              setIngestPath(path)
+              void handleIngest(path)
+            }}
+            estimate={estimate}
             onAnalyze={() => void runAnalyze(Boolean(analysis))}
             onOpenClips={() => goArea('clips')}
             onSourceMenu={openSourceMenu}
@@ -1725,7 +1898,6 @@ export default function App() {
                 onVerdict={(clipId, verdict) => void handleVerdict(clipId, verdict)}
                 onMenu={openClipMenu}
                 onAnalyze={() => void runAnalyze(Boolean(analysis))}
-                onDemo={() => void handleDemo()}
                 onImport={() => focusField('ingest')}
               />
             ) : layout.centreTab === 'monitor' ? (
@@ -1866,7 +2038,7 @@ export default function App() {
           onOpenSetup={() => void openSetup()}
           onNext={tour.next}
           onBack={tour.back}
-          onClose={tour.close}
+          onClose={dismissTour}
           onAction={onTourAction}
         />
       ) : null}

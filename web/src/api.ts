@@ -6,12 +6,14 @@ import type {
   ChatStatus,
   Clip,
   Diagnostics,
+  Estimation,
   FontCatalog,
   FramingStatus,
   Hardware,
   JobState,
   LearnState,
   ModelsPayload,
+  ModelVerify,
   Peaks,
   PersonalState,
   Readiness,
@@ -19,6 +21,7 @@ import type {
   RunnerSettings,
   SourceInfo,
   SourcePreview,
+  SessionState,
   SourceRow,
   Suggestion,
   ToolsPayload,
@@ -220,6 +223,16 @@ export const api = {
 
   sources: () => request<SourceRow[]>('/sources'),
 
+  /** What this install was last doing; survives a new browser or origin. */
+  session: () => request<SessionState>('/session'),
+
+  saveSession: (patch: Partial<SessionState>) =>
+    request<SessionState>('/session', { method: 'POST', body: JSON.stringify(patch) }),
+
+  /** Advisory runtime estimate; never blocks the real analysis. */
+  sourceEstimate: (sourceId: string) =>
+    request<{ estimate: Estimation; tier: string }>(`/sources/${sourceId}/estimate`),
+
   deleteSource: (sourceId: string, deleteFile = false) =>
     request<{ id: string; deleted: boolean; file_deleted: boolean; warnings: string[] }>(
       `/sources/${sourceId}?delete_file=${deleteFile}`,
@@ -238,7 +251,6 @@ export const api = {
       body: JSON.stringify({ path, name }),
     }),
 
-  createDemo: () => request<SourceInfo>('/demo', { method: 'POST', body: JSON.stringify({}) }),
   ingestUrl: (
     url: string,
     options?: {
@@ -289,6 +301,9 @@ export const api = {
 
   job: (jobId: string) => request<JobState>(`/jobs/${jobId}`),
 
+  /** Every job this server knows about; used to re-adopt a run after a reload. */
+  jobs: () => request<JobState[]>('/jobs'),
+
   cancelJob: (jobId: string) =>
     request<JobState>(`/jobs/${jobId}/cancel`, { method: 'POST' }),
 
@@ -322,6 +337,14 @@ export const api = {
 
   readiness: () => request<Readiness>('/readiness'),
 
+  onboarding: () => request<{ tour_seen: boolean }>('/onboarding'),
+
+  setOnboarding: (seen: boolean) =>
+    request<{ tour_seen: boolean }>('/onboarding', {
+      method: 'POST',
+      body: JSON.stringify({ seen }),
+    }),
+
   runnerSettings: () => request<RunnerSettings>('/settings/llm'),
 
   saveRunner: (url: string) =>
@@ -340,6 +363,25 @@ export const api = {
       `/models/${modelId}/activate`,
       { method: 'POST' },
     ),
+
+  addModel: (payload: {
+    label: string
+    kind: string
+    url: string
+    filename: string
+    size_gb?: number
+    sha256?: string
+  }) =>
+    request<ModelsPayload & { ok: boolean; added: string }>('/models/custom', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  removeModel: (modelId: string) =>
+    request<ModelsPayload & { ok: boolean }>(`/models/${modelId}`, { method: 'DELETE' }),
+
+  verifyModel: (modelId: string) =>
+    request<ModelVerify>(`/models/${modelId}/verify`, { method: 'POST' }),
 
   renderPresets: () =>
     request<{ key: string; label: string; font: string; size: number; karaoke: string }[]>(
@@ -377,10 +419,17 @@ export const api = {
       { method: 'DELETE' },
     ),
 
-  renderClip: (sourceId: string, clipId: string, preset: string, framing: string, force = false) =>
+  renderClip: (
+    sourceId: string,
+    clipId: string,
+    preset: string,
+    framing: string,
+    quality = 'standard',
+    force = false,
+  ) =>
     request<JobState>(`/sources/${sourceId}/clips/${clipId}/render`, {
       method: 'POST',
-      body: JSON.stringify({ preset, framing, force }),
+      body: JSON.stringify({ preset, framing, quality, force }),
     }),
 
   decide: (sourceId: string, clipId: string, action: Verdict, reason = '') =>
@@ -599,6 +648,18 @@ export function formatTime(seconds: number): string {
   const s = total % 60
   if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
   return `${m}:${String(s).padStart(2, '0')}`
+}
+
+/** "4m 20s", "1h 05m" — compact, for estimates and elapsed counters. */
+export function formatClock(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return '0s'
+  const total = Math.round(seconds)
+  const h = Math.floor(total / 3600)
+  const m = Math.floor((total % 3600) / 60)
+  const s = total % 60
+  if (h > 0) return `${h}h ${String(m).padStart(2, '0')}m`
+  if (m > 0) return `${m}m ${String(s).padStart(2, '0')}s`
+  return `${s}s`
 }
 
 export function formatTimecode(seconds: number, fps = 30): string {

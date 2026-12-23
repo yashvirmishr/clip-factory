@@ -34,7 +34,6 @@ interface ReelProps {
   onVerdict: (clipId: string, verdict: Verdict) => void
   onMenu: (clip: Clip, position: { x: number; y: number }) => void
   onAnalyze: () => void
-  onDemo: () => void
   onTour?: () => void
   onImport: () => void
 }
@@ -62,7 +61,6 @@ export const Reel = memo(function Reel({
   onVerdict,
   onMenu,
   onAnalyze,
-  onDemo,
   onTour,
   onImport,
 }: ReelProps) {
@@ -153,18 +151,14 @@ export const Reel = memo(function Reel({
             </span>
             <h2>No source yet.</h2>
             <p>
-              Add a recording in Library, or generate the demo stream, to see the pipeline end to
-              end.
+              Add a recording in Library to see the pipeline end to end.
             </p>
             <div className="work-empty-actions">
               <button type="button" className="btn primary" onClick={onImport} disabled={busy}>
                 <Icon name="upload" size={14} />
                 Import a recording
               </button>
-              <button type="button" className="btn ghost" onClick={onDemo} disabled={busy}>
-                <Icon name="sparkles" size={14} />
-                Generate demo stream
-              </button>
+
               {onTour ? (
                 <button type="button" className="btn ghost" onClick={onTour}>
                   Take the tour

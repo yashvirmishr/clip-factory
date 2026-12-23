@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type JSX, type MouseEvent } from 'react'
 import { api, formatBytes, formatTime } from '../api'
-import type { Analysis, SourceRow } from '../types'
+import type { Analysis, Estimation, SourceRow } from '../types'
 import { Icon } from '../workspace/Icon'
 import './library.css'
 
@@ -13,7 +13,10 @@ export interface LibraryAreaProps {
   onSelect: (source: SourceRow) => void
   onIngestPath: (value: string) => void
   onIngest: () => void
-  onDemo: () => void
+  /** Fills the path and ingests it: what Browse and a dropped file both do. */
+  onIngestFile: (path: string) => void
+  /** Pre-flight runtime estimate for the selected source, if one is known. */
+  estimate?: Estimation | null
   onAnalyze: () => void
   onOpenClips: () => void
   onSourceMenu: (source: SourceRow, position: { x: number; y: number }) => void
@@ -53,6 +56,28 @@ function LibraryThumb({ source }: { source: SourceRow }): JSX.Element {
   )
 }
 
+/**
+ * "4 min", "1 hr 20 min" — rounded, because the estimate is a range anyway.
+ *
+ * `rounding` exists so the low and high ends of a band cannot collapse onto the
+ * headline figure: rounding each end independently produced "about 6 min
+ * (anywhere from 6 min to 11 min)", which reads as a bug rather than a range.
+ */
+function formatDuration(seconds: number, rounding: "up" | "down" | "nearest" = "nearest"): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "a moment"
+  const raw = seconds / 60
+  const totalMinutes =
+    rounding === "up" ? Math.ceil(raw) : rounding === "down" ? Math.floor(raw) : Math.round(raw)
+  if (totalMinutes < 1) {
+    const step = rounding === "down" ? Math.floor(seconds / 5) * 5 : Math.ceil(seconds / 5) * 5
+    return Math.max(5, step) + " sec"
+  }
+  if (totalMinutes < 60) return totalMinutes + " min"
+  const hours = Math.floor(totalMinutes / 60)
+  const minutes = totalMinutes % 60
+  return minutes === 0 ? hours + " hr" : hours + " hr " + minutes + " min"
+}
+
 export function LibraryArea({
   sources,
   selectedId,
@@ -62,7 +87,8 @@ export function LibraryArea({
   onSelect,
   onIngestPath,
   onIngest,
-  onDemo,
+  onIngestFile,
+  estimate,
   onAnalyze,
   onOpenClips,
   onSourceMenu,
@@ -91,6 +117,19 @@ export function LibraryArea({
     return () => window.removeEventListener('clip-factory:focus-ingest', focusIngest)
   }, [])
 
+  // Drag-and-drop only yields a usable path in the desktop shell (Electron's
+  // File.path); a browser hands over a Blob the sidecar cannot probe. So the
+  // affordance only turns on where dropping can actually work.
+  const canDrop = Boolean(window.clipFactory?.pickVideo)
+  const [dragging, setDragging] = useState(false)
+
+
+  const browse = async () => {
+    if (!window.clipFactory?.pickVideo || busy) return
+    const picked = await window.clipFactory.pickVideo()
+    if (picked?.ok && picked.path) onIngestFile(picked.path)
+  }
+
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase()
     if (!needle) return sources
@@ -109,6 +148,9 @@ export function LibraryArea({
   )
 
   const selected = sources.find((source) => source.id === selectedId) ?? null
+
+  // The runtime estimate is fetched by App and passed down, so the status bar
+  // and this panel never disagree about how long a run should take.
   const selectedAnalysis =
     selected && analysis && analysis.source.id === selected.id ? analysis : null
 
@@ -118,7 +160,43 @@ export function LibraryArea({
   }
 
   return (
-    <section className="library" aria-label="Library">
+    <section
+      className="library"
+      aria-label="Library"
+      data-dragging={dragging ? 'true' : undefined}
+      onDragOver={
+        canDrop
+          ? (event) => {
+              // Only a real file drop is useful; text being dragged in (a URL
+              // from the address bar) must keep its normal editable behaviour.
+              if (!event.dataTransfer.types.includes('Files') || busy) return
+              event.preventDefault()
+              event.dataTransfer.dropEffect = 'copy'
+              setDragging(true)
+            }
+          : undefined
+      }
+      onDragLeave={
+        canDrop
+          ? (event) => {
+              // Leaving for a child element also fires dragleave, so only clear
+              // when the pointer has actually left the section.
+              if (event.currentTarget.contains(event.relatedTarget as Node | null)) return
+              setDragging(false)
+            }
+          : undefined
+      }
+      onDrop={
+        canDrop
+          ? (event) => {
+              event.preventDefault()
+              setDragging(false)
+              const file = event.dataTransfer.files?.[0] as (File & { path?: string }) | undefined
+              if (file?.path) onIngestFile(file.path)
+            }
+          : undefined
+      }
+    >
       <header className="library-head">
         <div className="library-head-main">
           <span className="library-eyebrow">LIBRARY</span>
@@ -135,10 +213,6 @@ export function LibraryArea({
           >
             <Icon name="plus" size={13} />
             Add source
-          </button>
-          <button type="button" className="library-btn ghost" onClick={onDemo} disabled={busy}>
-            <Icon name="sparkles" size={13} />
-            Demo stream
           </button>
         </div>
       </header>
@@ -191,7 +265,7 @@ export function LibraryArea({
                   data-tour="ingest"
                   value={ingestPath}
                   onChange={(event) => onIngestPath(event.target.value)}
-                  placeholder="C:\VODs\stream.mp4  ·  https://twitch.tv/videos/…"
+                  placeholder="A file path, or https://twitch.tv/videos/…"
                   aria-label="Path or URL to ingest"
                   spellCheck={false}
                 />
@@ -201,12 +275,23 @@ export function LibraryArea({
                   <Icon name="upload" size={13} />
                   Ingest
                 </button>
-                <button type="button" className="library-btn ghost" onClick={onDemo} disabled={busy}>
-                  <Icon name="sparkles" size={13} />
-                  Demo stream
-                </button>
+                {window.clipFactory?.pickVideo ? (
+                  <button
+                    type="button"
+                    className="library-btn"
+                    onClick={() => void browse()}
+                    disabled={busy}
+                    title="Pick a video from this computer"
+                  >
+                    <Icon name="folder-open" size={13} />
+                    Browse…
+                  </button>
+                ) : null}
               </div>
-              <p className="library-ingest-hint">A file path or a VOD URL. Nothing leaves this machine.</p>
+              <p className="library-ingest-hint">
+                A file on this computer, or a VOD URL. Nothing leaves this machine.
+                {canDrop ? ' You can also drop a video here.' : ''}
+              </p>
             </form>
           ) : null}
 
@@ -430,6 +515,22 @@ export function LibraryArea({
               ) : (
                 <div className="library-note">
                   <p>Analyze this source to see clip quality.</p>
+                  {estimate ? (
+                    <p className="library-eta" data-eta>
+                      <Icon name="clock" size={13} />
+                      <span>
+                        <strong>{formatDuration(estimate.seconds)}</strong> on this machine,
+                        {/* The band is the honest part: measured throughput on one real
+                            stream varied 5x with how much was said, so a single figure
+                            would be wrong by that much on a talk-dense VOD. */}
+                        <span className="library-eta-range">
+                          {" "}possibly {formatDuration(estimate.low, "down")} to{" "}
+                          {formatDuration(estimate.high, "up")}
+                        </span>
+                        .{estimate.assumptions.transcript_cached ? " Reusing the saved transcript." : ""}
+                      </span>
+                    </p>
+                  ) : null}
                   <button type="button" className="library-link" onClick={onOpenSetup}>
                     Hardware &amp; models
                   </button>

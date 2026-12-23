@@ -33,6 +33,18 @@ The font, size and karaoke mode are shown in the preset tooltip. If the preset s
 
 Caption pages themselves are grouped elsewhere: at most four words, 22 characters per line, two lines and a 19 characters-per-second ceiling, with a minimum page duration and a split on speech gaps. Those limits are in `CaptionConfig` and are reflected in the warnings on the Captions tab.
 
+### Render quality
+
+**Render quality** sits above the render button and changes how much work the encoder is asked to do, not what the clip looks like.
+
+| Setting | Size | Behaviour |
+|---|---|---|
+| **Draft** | 720 × 1280 | Fastest preset, no loudness normalisation, audio at 160 kbps, no faststart. For checking timing and captions. |
+| **Standard** | 1080 × 1920 | The delivery master: two-pass loudness normalisation and faststart for streaming. |
+| **Best** | 1080 × 1920 | Slower encoder preset and a lower CRF/QP, same normalisation. Worth it for a hero clip. |
+
+Each quality renders to its own file, so a draft does not overwrite the master; the result panel names the quality and the dimensions it produced. The filter graph is also cheaper than it used to be: the crop is applied before scaling, the blur pad builds a quarter-size background and scales it back, and the filter threads leave two cores for the rest of the machine.
+
 ### Framing
 
 | Mode | Behaviour |

@@ -139,6 +139,34 @@ clips pass the structural gates; it is not evidence of the right moments. A
 whole-stream label set and a segment-diversity cap are the next work. Until
 then, treat the two-hour number as a capacity measurement, not a quality claim.
 
+## Estimating a run before it starts
+
+`backend/clipper/estimate.py` prices the job behind `/api/sources/{id}/estimate`.
+The constants there come from running the real invocation (whisper.cpp `small`,
+720 s chunks, Silero VAD, 12 threads) over three chunks of a 10009.7 s
+Fortnite VOD on an idle 16-thread machine:
+
+| Chunk start | Wall | Throughput | Segments |
+|---|---|---|---|
+| 1200 s | 24.4 s | 29.5x realtime | 585 |
+| 4800 s | 22.6 s | 31.8x realtime | - |
+| 8400 s | 111.1 s | 6.5x realtime | 1162 |
+
+Two things this table settles. First, cost tracks **how much is said**, not
+how long the file is: the slow chunk carries exactly twice the transcript
+segments of the fast one. A single speed constant is wrong by ~5x somewhere on
+every stream like this, which is why the UI shows a band and not a number.
+Second, the same chunk took 204.7 s with the machine already busy and 24 s
+idle, a factor of eight, so every published figure assumes an idle machine.
+
+The estimate therefore reports `seconds` (density-weighted middle), `low`
+(light speech) and `high` (dense speech). Each finished analysis is scored
+against the prediction made for it in `record_actual`, and the median of the
+last twelve ratios, clamped to 0.4-4.0, scales later estimates. The app learns
+its own hardware instead of trusting this table forever.
+
+Model load is 1.4 s per chunk measured on a 1 s WAV, so chunking costs about
+20 s across this source and is not the reason anything is slow.
 ## Render
 
 Measured through the running API on the longest ranked clip in the same fixture

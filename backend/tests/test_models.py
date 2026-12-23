@@ -113,3 +113,103 @@ def test_find_whisper_cli_reports_nothing_when_absent(tmp_path, monkeypatch):
     monkeypatch.delenv("CLIPPER_WHISPER_CLI", raising=False)
     monkeypatch.setattr(hardware, "WHISPER_BINARIES", ("definitely-not-installed-xyz",))
     assert hardware.find_whisper_cli([tmp_path]) == ""
+
+def _custom_payload(**overrides):
+    payload = {
+        "label": "My speech model",
+        "kind": "asr",
+        "url": "https://example.com/ggml-custom.bin",
+        "filename": "ggml-custom.bin",
+        "size_gb": 0.2,
+        "sha256": "",
+    }
+    payload.update(overrides)
+    return payload
+
+
+def test_custom_models_are_registered_listed_and_removed(tmp_path, monkeypatch):
+    monkeypatch.setattr(models, "models_dir", lambda: tmp_path)
+    entry = models.add_custom(_custom_payload())
+    assert entry["custom"] is True
+    assert any(item.id == entry["id"] for item in models.statuses("A"))
+    (tmp_path / entry["filename"]).write_bytes(b"lmgg" + b"x" * 2048)
+    item = next(item for item in models.statuses("A") if item.id == entry["id"])
+    assert item.installed is True
+    assert models.summary()["custom_count"] == 1
+
+    removed = models.remove_custom(entry["id"])
+    assert removed["ok"] is True
+    assert not (tmp_path / entry["filename"]).exists()
+    assert not any(item.id == entry["id"] for item in models.statuses("A"))
+
+
+def test_custom_model_validation_rejects_paths_and_bad_kinds(tmp_path, monkeypatch):
+    monkeypatch.setattr(models, "models_dir", lambda: tmp_path)
+    with pytest.raises(ValueError, match="kind"):
+        models.add_custom(_custom_payload(kind="video"))
+    with pytest.raises(ValueError, match="plain file name"):
+        models.add_custom(_custom_payload(filename="../escape.bin"))
+    with pytest.raises(ValueError, match="http"):
+        models.add_custom(_custom_payload(url="file:///etc/passwd"))
+    with pytest.raises(ValueError, match="already used"):
+        models.add_custom(_custom_payload(filename="ggml-small.bin"))
+
+
+def test_custom_model_name_collisions_get_a_stable_suffix(tmp_path, monkeypatch):
+    monkeypatch.setattr(models, "models_dir", lambda: tmp_path)
+    one = models.add_custom(_custom_payload())
+    two = models.add_custom(_custom_payload(filename="ggml-other.bin", url="https://example.com/other.bin"))
+    assert one["id"] != two["id"]
+    assert two["id"].startswith(one["id"])
+
+
+def test_verify_reports_each_check_for_a_healthy_model(tmp_path, monkeypatch):
+    monkeypatch.setattr(models, "models_dir", lambda: tmp_path)
+    monkeypatch.setattr(models, "_whisper_load_test", lambda path: (True, "loaded", False))
+    entry = models.add_custom(_custom_payload())
+    path = tmp_path / entry["filename"]
+    path.write_bytes(b"lmgg" + b"x" * 2048)
+    models._record_hash(path)
+
+    report = models.verify_model(entry["id"])
+    assert report["ok"] is True
+    by_name = {check["name"]: check for check in report["checks"]}
+    assert by_name["file"]["ok"] is True
+    assert by_name["header"]["ok"] is True
+    assert by_name["checksum"]["ok"] is True
+    assert by_name["load"]["ok"] is True
+
+
+def test_verify_catches_a_changed_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(models, "models_dir", lambda: tmp_path)
+    entry = models.add_custom(_custom_payload())
+    path = tmp_path / entry["filename"]
+    path.write_bytes(b"lmgg" + b"x" * 2048)
+    models._record_hash(path)
+    path.write_bytes(b"lmgg" + b"y" * 2048)
+
+    report = models.verify_model(entry["id"])
+    assert report["ok"] is False
+    checksum = next(check for check in report["checks"] if check["name"] == "checksum")
+    assert checksum["ok"] is False
+
+
+def test_verify_missing_file_does_not_pretend(tmp_path, monkeypatch):
+    monkeypatch.setattr(models, "models_dir", lambda: tmp_path)
+    report = models.verify_model("whisper-base-en")
+    assert report["ok"] is False
+    assert report["checks"][0]["name"] == "file"
+
+
+def test_verify_pinned_hash_wins_over_a_recorded_one(tmp_path, monkeypatch):
+    monkeypatch.setattr(models, "models_dir", lambda: tmp_path)
+    monkeypatch.setattr(models, "_whisper_load_test", lambda path: (True, "loaded", False))
+    entry = models.add_custom(_custom_payload(sha256="0" * 64, kind="llm", filename="x.gguf",
+                                              url="https://example.com/x.gguf"))
+    path = tmp_path / "x.gguf"
+    path.write_bytes(b"GGUF" + b"x" * 2048)
+    models._record_hash(path)  # a local baseline that matches the bytes
+    report = models.verify_model(entry["id"])
+    checksum = next(check for check in report["checks"] if check["name"] == "checksum")
+    assert checksum["ok"] is False
+    assert "pinned" in checksum["detail"]
