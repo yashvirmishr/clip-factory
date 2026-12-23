@@ -21,12 +21,12 @@ def _stats(edits: list[dict]) -> dict:
     afters = [e["after"] for e in edits if e.get("after")]
     if not befores or not afters or len(befores) != len(afters):
         return {}
-    deltas = [len(a.split()) - len(b.split()) for a, b in zip(afters, befores)]
+    deltas = [len(a.split()) - len(b.split()) for a, b in zip(afters, befores, strict=False)]
     shortened = sum(1 for d in deltas if d < 0)
     emoji_off = sum(
-        1 for a, b in zip(afters, befores) if EMOJI_RE.search(b) and not EMOJI_RE.search(a)
+        1 for a, b in zip(afters, befores, strict=False) if EMOJI_RE.search(b) and not EMOJI_RE.search(a)
     )
-    tags_off = sum(1 for a, b in zip(afters, befores) if "#" in b and "#" not in a)
+    tags_off = sum(1 for a, b in zip(afters, befores, strict=False) if "#" in b and "#" not in a)
     second_person = sum(1 for a in afters if re.search(r"\byou\b|\byour\b", a, re.I))
     ends_question = sum(1 for a in afters if a.strip().endswith("?"))
     return {

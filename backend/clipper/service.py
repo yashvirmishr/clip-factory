@@ -11,8 +11,8 @@ import os
 import shutil
 import subprocess
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 import numpy as np
 
@@ -41,8 +41,8 @@ from .pipeline.media import (
     peak_pyramid,
     probe,
 )
-from .pipeline.scorecard import build_scorecard, grounding_ratio, reel_quality
 from .pipeline.scenes import cuts_for
+from .pipeline.scorecard import build_scorecard, grounding_ratio, reel_quality
 from .pipeline.select import diversify_order, select_clips
 from .pipeline.signals import (
     blend_with_llm,
@@ -676,7 +676,7 @@ def analyze(
 
     normalised = normalise_signals(raw, available)
     scored: list[ClipCandidate] = []
-    for window, feats, sig, words in zip(windows, features_list, normalised, words_by_window):
+    for window, feats, sig, words in zip(windows, features_list, normalised, words_by_window, strict=False):
         fused = fuse(sig, SETTINGS.weights, available)
         window.starts_with_deictic = starts_with_deictic(window.text) is not None
         scored.append(
@@ -695,7 +695,7 @@ def analyze(
 
     # ---- gates ---------------------------------------------------------
     report("gates", 0.90, "applying quality gates")
-    for candidate, window, feats, words in zip(scored, windows, features_list, words_by_window):
+    for candidate, window, feats, words in zip(scored, windows, features_list, words_by_window, strict=False):
         gates = evaluate_gates(
             window, feats, words, SETTINGS.gates, source.duration, expected_script
         )

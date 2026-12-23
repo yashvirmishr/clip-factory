@@ -242,7 +242,7 @@ def shots_between(
     if boundaries[-1] != start and end - boundaries[-1] < min_shot_s:
         boundaries.pop()
     boundaries.append(end)
-    return list(zip(boundaries, boundaries[1:]))
+    return list(zip(boundaries, boundaries[1:], strict=False))
 
 
 def chapters(
@@ -270,4 +270,4 @@ def chapters(
             edges.append(round(edge, 3))
         target = edge + target_s
     edges.append(round(duration, 3))
-    return list(zip(edges, edges[1:]))
+    return list(zip(edges, edges[1:], strict=False))

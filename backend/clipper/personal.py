@@ -133,7 +133,7 @@ def train(account_id: str = "", *, now: float | None = None) -> dict:
     payload.update({
         "version": version,
         "feature_importance": {
-            name: round(float(weight), 6) for name, weight in zip(COLUMNS, model.weights)
+            name: round(float(weight), 6) for name, weight in zip(COLUMNS, model.weights, strict=False)
         },
         "account_id": account_id,
     })

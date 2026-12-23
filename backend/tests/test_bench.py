@@ -13,7 +13,6 @@ import pytest
 
 from clipper import bench, demo, service
 from clipper.config import SETTINGS
-from clipper.domain import ClipCandidate, SourceInfo
 
 GOLD_FILE = Path(__file__).resolve().parents[2] / "benchmarks" / "gold" / "demo-stream.json"
 

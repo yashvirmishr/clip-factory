@@ -71,7 +71,7 @@ class RankerModel:
         }
 
     @classmethod
-    def from_dict(cls, payload: dict) -> "RankerModel | None":
+    def from_dict(cls, payload: dict) -> RankerModel | None:
         if not payload or payload.get("columns") != list(COLUMNS):
             return None
         return cls(
@@ -212,7 +212,7 @@ def apply_ranker(
 
     X = np.stack([to_vector(c) for c in candidates])
     learned = model.predict_matrix(X)
-    for candidate, score in zip(candidates, learned):
+    for candidate, score in zip(candidates, learned, strict=False):
         candidate.final = round(
             float(candidate.final) * (1 - weight) + float(score) * weight, 4
         )

@@ -18,9 +18,9 @@ import re
 import shutil
 import subprocess
 import wave
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
 
 from ..domain import Utterance, Word
 
@@ -72,7 +72,7 @@ def split_words_proportional(start: float, end: float, text: str) -> list[Word]:
     span = max(0.05, end - start)
     cursor = start
     words: list[Word] = []
-    for token, weight in zip(tokens, weights):
+    for token, weight in zip(tokens, weights, strict=False):
         dur = span * weight / total
         words.append(Word(text=token, start=cursor, end=cursor + dur, prob=0.9, refined=False))
         cursor += dur

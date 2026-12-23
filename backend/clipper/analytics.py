@@ -18,7 +18,6 @@ from typing import Any
 from . import accounts
 from .domain import stable_id
 from .publish.base import PublishError, RemotePost
-from .publish.limits import limits_for
 
 MIN_AGE_HOURS = 24.0
 MIN_VIEWS = 50

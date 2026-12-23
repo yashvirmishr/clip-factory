@@ -5,16 +5,16 @@ download and the studio payload with the same numbers - restyling that changes
 the preview but not the render is the failure this file exists to catch.
 """
 
+from clipper.pipeline.caption import CaptionPage, CaptionWord
 from clipper.render.ass import (
     PRESETS,
     apply_overrides,
+    build_ass_document,
     clean_overrides,
     get_preset,
     resolve_style,
     style_payload,
-    build_ass_document,
 )
-from clipper.pipeline.caption import CaptionPage, CaptionWord
 
 
 def test_no_overrides_is_the_preset_untouched():
@@ -103,8 +103,8 @@ def test_the_burned_ass_uses_the_override_font_and_size():
 def test_the_ass_download_and_the_render_share_one_style_path():
     # Both callers start from get_preset + apply_overrides; a divergence here
     # would mean a handoff file that no longer matches the MP4.
-    from clipper.editors.spec import spec_for
     from clipper.domain import ClipCandidate, SourceInfo
+    from clipper.editors.spec import spec_for
 
     source = SourceInfo(id="s", name="s", path="s.mp4", duration=60.0, width=1920, height=1080)
     candidate = ClipCandidate(

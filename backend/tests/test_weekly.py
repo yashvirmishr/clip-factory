@@ -31,7 +31,7 @@ def connect():
 
 
 def test_weekly_run_syncs_accounts_and_records_the_next_date(clean_db, monkeypatch):
-    account = connect()
+    connect()
     monkeypatch.setattr(analytics, "adapter_for_analytics", lambda platform: FakeAdapter())
     weekly.clear_for_tests()
     before = weekly.status()

@@ -60,7 +60,7 @@ def build_windows(
                 continue
             is_target = span >= cfg.target_s
             if is_target or not emitted_short:
-                words = [w for u in accumulated for w in u.words]
+                [w for u in accumulated for w in u.words]
                 text, probs = _join(accumulated)
                 windows.append(
                     Window(

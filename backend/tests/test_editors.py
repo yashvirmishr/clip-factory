@@ -16,13 +16,13 @@ import pytest
 from clipper.domain import ClipCandidate, LLMJudgement, SourceInfo, Word
 from clipper.editors import bundle, edl, fcpxml, otio, srt, vtt, xmeml
 from clipper.editors.spec import spec_for
-from clipper.pipeline.caption import CaptionWord, edit_pages
 from clipper.editors.timecode import (
     frames_at,
     parse_timecode,
     rate_for,
     timecode,
 )
+from clipper.pipeline.caption import CaptionWord, edit_pages
 
 
 def make_source(**overrides) -> SourceInfo:
@@ -318,7 +318,7 @@ def test_every_format_agrees_on_the_timeline():
     # The renderer burns events relative to the clip; SRT says the same thing.
     cue_spans = spec.page_spans()
     assert len(events) == len(cue_spans)
-    for (ass_start, ass_end), (cue_start, cue_end, _) in zip(events, cue_spans):
+    for (ass_start, ass_end), (cue_start, cue_end, _) in zip(events, cue_spans, strict=False):
         start = ass_to_seconds(ass_start)
         end = ass_to_seconds(ass_end)
         # ASS stores centiseconds, so agreement is to 1/100 s - the finest

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from typing import Iterable
+from collections.abc import Iterable
 
 import numpy as np
 
@@ -67,7 +67,7 @@ def vector(text: str, dim: int = DIM) -> np.ndarray:
     counts: dict[str, float] = {}
     for tok in tokens:
         counts[tok] = counts.get(tok, 0.0) + 1.0
-    for a, b in zip(tokens, tokens[1:]):
+    for a, b in zip(tokens, tokens[1:], strict=False):
         counts[f"{a}_{b}"] = counts.get(f"{a}_{b}", 0.0) + 1.0
     joined = " ".join(tokens)
     for i in range(len(joined) - 3):

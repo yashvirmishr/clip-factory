@@ -18,8 +18,7 @@ import zipfile
 from pathlib import Path
 
 from .. import __version__
-from . import edl, otio, srt, xmeml
-from . import fcpxml, vtt
+from . import edl, fcpxml, otio, srt, vtt, xmeml
 from .spec import ClipSpec
 
 READ_ME = """Clip Factory handoff

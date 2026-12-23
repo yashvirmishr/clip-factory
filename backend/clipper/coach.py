@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import json
 import time
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from . import db
 from .domain import ClipCandidate, stable_id
@@ -347,13 +348,14 @@ def apply(
     after: dict[str, Any] = {}
     if action.get("type") == "trim":
         if trim_fn is None:
-            from . import service
             from . import db as database
+            from . import service
 
             source = database.get_source(source_id)
             if source is None:
                 raise KeyError("source not found")
-            trim_fn = lambda start, end: service.trim_clip(source, clip_id, start, end)
+            def trim_fn(start, end):
+                return service.trim_clip(source, clip_id, start, end)
         current = candidate
         before = {"start": current.start, "end": current.end} if current else {}
         updated = trim_fn(float(action["start"]), float(action["end"]))
@@ -398,13 +400,14 @@ def undo(
     before = action.get("before") or {}
     if action.get("type") == "trim":
         if trim_fn is None:
-            from . import service
             from . import db as database
+            from . import service
 
             source = database.get_source(source_id)
             if source is None:
                 raise KeyError("source not found")
-            trim_fn = lambda start, end: service.trim_clip(source, clip_id, start, end)
+            def trim_fn(start, end):
+                return service.trim_clip(source, clip_id, start, end)
         trim_fn(float(before["start"]), float(before["end"]))
     elif action.get("type") == "hook":
         if hook_fn is None:

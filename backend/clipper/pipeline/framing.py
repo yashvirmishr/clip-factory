@@ -65,7 +65,7 @@ class CropPlan:
         if len(self.knots) == 1:
             return f"{self.knots[0][1]:.0f}"
         expr = f"{self.knots[-1][1]:.0f}"
-        for (t0, x0), (t1, x1) in reversed(list(zip(self.knots, self.knots[1:]))):
+        for (t0, x0), (t1, x1) in reversed(list(zip(self.knots, self.knots[1:], strict=False))):
             span = max(t1 - t0, 1e-3)
             ramp = f"{x0:.0f}+({x1 - x0:.0f})*(t-{t0:.3f})/{span:.3f}"
             expr = f"if(lt(t,{t1:.3f}),{ramp},{expr})"
@@ -261,7 +261,7 @@ def plan_from_detections(
     detect_fps: float = 4.0,
     deadband: float = 8.0,
     max_knots: int = 24,
-) -> "CropPlan | None":
+) -> CropPlan | None:
     """A crop path from detected faces, one position per shot.
 
     Kept free of OpenCV on purpose: the detector is the only part that needs the
@@ -287,9 +287,9 @@ def plan_from_detections(
             continue
         inside = [
             (when, box)
-            for when, box in zip(track.times, track.boxes)
+            for when, box in zip(track.times, track.boxes, strict=False)
             if shot_start - 1e-6 <= when <= shot_end + 1e-6
-        ] or list(zip(track.times, track.boxes))
+        ] or list(zip(track.times, track.boxes, strict=False))
         if not inside:
             continue
         for when, box in inside:

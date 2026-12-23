@@ -1,3 +1,4 @@
+import numpy as np
 import pytest
 
 from clipper import db
@@ -14,7 +15,6 @@ from clipper.learn.ranker import (
     build_dataset,
     train_from_decisions,
 )
-import numpy as np
 
 
 def decision_row(

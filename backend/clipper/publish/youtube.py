@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import re
-from pathlib import Path
 from typing import Any
 
 import httpx
@@ -63,7 +62,7 @@ def _iso_duration(value: str) -> float:
 def _timestamp(value: str) -> float:
     if not value:
         return 0.0
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     try:
         return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()

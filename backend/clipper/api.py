@@ -13,6 +13,7 @@ import subprocess
 import sys
 import threading
 import time
+from datetime import UTC
 from pathlib import Path
 
 import numpy as np
@@ -22,12 +23,24 @@ from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__, accounts, analytics, coach, db, demo, estimate, hardware, personal, policy, secrets, service, session, weekly
+from . import (
+    __version__,
+    accounts,
+    analytics,
+    coach,
+    db,
+    demo,
+    estimate,
+    hardware,
+    personal,
+    policy,
+    secrets,
+    service,
+    session,
+    weekly,
+)
 from .config import SETTINGS
 from .jobs import JOBS
-from .publish import limits as publish_limits
-from .publish import oauth as publish_oauth
-from .publish import queue as publish_queue
 from .learn import LEARNER
 from .logging_setup import configure_logging
 from .pipeline.caption import (
@@ -39,6 +52,9 @@ from .pipeline.caption import (
     pages_for,
 )
 from .pipeline.media import FFMPEG, MediaError
+from .publish import limits as publish_limits
+from .publish import oauth as publish_oauth
+from .publish import queue as publish_queue
 
 app = FastAPI(title="Clip Factory", version=__version__)
 app.add_middleware(
@@ -969,7 +985,7 @@ def export_reel(source_id: str, format: str = "bundle", approved_only: bool = Fa
         analysis = analysis.model_copy(update={"candidates": kept})
 
     title = f"{Path(source.name).stem} reel"
-    from .editors import bundle, specs_for
+    from .editors import bundle
 
     specs = specs_for(source, analysis)
     if not specs:
@@ -1951,7 +1967,7 @@ def create_publish(request: PublishCreateRequest) -> dict:
             },
         )
     from dataclasses import asdict
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     now = time.time()
     scheduled = float(request.scheduled_at or 0.0)
@@ -1965,7 +1981,7 @@ def create_publish(request: PublishCreateRequest) -> dict:
 
     scheduled_iso = ""
     if scheduled:
-        scheduled_iso = datetime.fromtimestamp(scheduled, tz=timezone.utc).isoformat().replace("+00:00", "Z")
+        scheduled_iso = datetime.fromtimestamp(scheduled, tz=UTC).isoformat().replace("+00:00", "Z")
     metadata = {
         "title": request.title,
         "description": request.caption,

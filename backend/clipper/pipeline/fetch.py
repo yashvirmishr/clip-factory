@@ -20,7 +20,8 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..lang import LANGUAGES, base as base_language
+from ..lang import LANGUAGES
+from ..lang import base as base_language
 
 # H.264/AAC first (universal), then anything, because a download that works beats
 # a download that is perfectly compatible and never finishes.

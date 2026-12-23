@@ -5,10 +5,9 @@ from io import BytesIO
 import pytest
 from fastapi.testclient import TestClient
 
-from clipper import db, demo, service
+from clipper import demo, service
 from clipper.api import app
 from clipper.config import SETTINGS
-from clipper.domain import LLMJudgement
 
 
 @pytest.fixture(scope="module")

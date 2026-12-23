@@ -13,7 +13,6 @@ import os
 import platform
 import shutil
 import subprocess
-from dataclasses import dataclass
 from pathlib import Path
 
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0

@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from clipper import accounts, db, secrets
+from clipper import accounts, db
 from clipper.publish import oauth, queue
 from clipper.publish.base import PublishError, PublishResult
 

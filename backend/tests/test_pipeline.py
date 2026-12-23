@@ -1,9 +1,10 @@
-import numpy as np
-import pytest
 from dataclasses import replace
 
+import numpy as np
+import pytest
+
 from clipper.config import GateConfig, SignalWeights, WindowConfig
-from clipper.domain import ClipCandidate, Utterance, Word, WindowFeatures
+from clipper.domain import ClipCandidate, Utterance, WindowFeatures, Word
 from clipper.pipeline.align import refine_words
 from clipper.pipeline.gates import evaluate_gates, hook_cue, non_latin_ratio
 from clipper.pipeline.media import AudioAnalysis
@@ -170,7 +171,7 @@ def test_refine_words_enforces_monotonic_timings():
         Word(text="c", start=1.55, end=9.0),  # absurd duration
     ]
     refined = refine_words(words, make_analysis())
-    for previous, current in zip(refined, refined[1:]):
+    for previous, current in zip(refined, refined[1:], strict=False):
         assert current.start >= previous.start
         assert current.end >= current.start
     assert all(w.duration <= 9.0 for w in refined)

@@ -16,7 +16,9 @@ import time
 from .. import db
 from ..config import SETTINGS, LearnConfig
 from ..domain import ClipCandidate
-from .features import COLUMNS, label_of, named_features
+from .features import COLUMNS
+from .features import label_of as label_of
+from .features import named_features as named_features
 from .memory import exemplar_count, retrieve_exemplars, similarity_floor
 from .profile import MIN_EDITS, summarize
 from .ranker import (

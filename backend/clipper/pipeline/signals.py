@@ -21,7 +21,7 @@ from pathlib import Path
 import numpy as np
 
 from ..config import SignalWeights
-from ..domain import Utterance, WindowFeatures
+from ..domain import WindowFeatures
 from ..lang import script_of, tokenize
 from ..textvec import (
     PROFANITY,

@@ -138,7 +138,7 @@ class TokenBundle:
         return asdict(self)
 
     @classmethod
-    def from_dict(cls, data: dict) -> "TokenBundle":
+    def from_dict(cls, data: dict) -> TokenBundle:
         return cls(
             access_token=str(data.get("access_token", "")),
             refresh_token=str(data.get("refresh_token", "")),
@@ -149,7 +149,7 @@ class TokenBundle:
         )
 
     @classmethod
-    def from_response(cls, payload: dict) -> "TokenBundle":
+    def from_response(cls, payload: dict) -> TokenBundle:
         access = str(payload.get("access_token", ""))
         if not access:
             raise OAuthError("The provider returned no access token.")
@@ -473,7 +473,7 @@ def revoke(
     client: httpx.Client | None = None,
 ) -> bool:
     """Best-effort revocation. Returns False when the provider has no endpoint."""
-    cfg = provider(platform)
+    provider(platform)
     auth: tuple[str, str] | None = None
     if platform == "youtube":
         url = "https://oauth2.googleapis.com/revoke"

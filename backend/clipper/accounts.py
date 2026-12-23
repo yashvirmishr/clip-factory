@@ -71,7 +71,7 @@ class Account:
 
 
 def account_id(platform: str, external_id: str) -> str:
-    digest = hashlib.sha1(f"{platform}:{external_id}".encode("utf-8")).hexdigest()[:16]
+    digest = hashlib.sha1(f"{platform}:{external_id}".encode()).hexdigest()[:16]
     return f"acct_{digest}"
 
 

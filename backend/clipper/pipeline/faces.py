@@ -239,7 +239,7 @@ def choose_subject(
 def plan_curve(track: Track, crop_w: float, frame_width: float) -> list[tuple[float, float]]:
     """Clip-relative (time, crop-left) knots that keep the subject centred."""
     knots: list[tuple[float, float]] = []
-    for when, box in zip(track.times, track.boxes):
+    for when, box in zip(track.times, track.boxes, strict=False):
         left = box.cx - crop_w / 2.0
         left = max(0.0, min(frame_width - crop_w, left))
         knots.append((round(when, 3), round(left, 1)))

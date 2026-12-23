@@ -129,7 +129,6 @@ def test_blend_applies_both_learners_to_the_same_base_score():
         n=40, auc=0.7,
     )
     personal.apply_blend([candidate], personal_model, taste_model, 0.20, 0.35)
-    import numpy as np
     p = float(personal_model.predict_matrix(np.array([[1.0] + [0.0] * (len(COLUMNS) - 1)]))[0])
     t = 0.5
     assert candidate.final == pytest.approx(0.4 * 0.45 + p * 0.20 + t * 0.35, abs=1e-4)

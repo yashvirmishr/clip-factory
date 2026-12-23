@@ -26,8 +26,8 @@ from pathlib import Path
 from ..config import SETTINGS
 from ..domain import AnalysisResult, SourceInfo
 from ..render import RenderError, render_clip
-from .spec import specs_for
 from . import srt as srt_editor
+from .spec import specs_for
 
 
 def bakes_root() -> Path:
