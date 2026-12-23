@@ -55,17 +55,22 @@ class Job:
     lane: str = COMPUTE
     timings: dict[str, float] = field(default_factory=dict)
     stage_started: float = 0.0
+    facts: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         payload = asdict(self)
         payload.pop("result", None)
         payload.pop("stage_started", None)
-        payload["elapsed"] = round(self.updated_at - self.created_at, 2)
+        # Wall clock, not time-since-last-progress. Transcription of a long
+        # video reports once per 12-minute chunk, so deriving this from
+        # updated_at froze the counter at "6s elapsed" for ten minutes.
+        end = self.updated_at if self.status in ("done", "error", "cancelled") else time.time()
+        payload["elapsed"] = round(max(0.0, end - self.created_at), 2)
         payload["cancelling"] = self.cancel_requested and self.status == "running"
         return payload
 
 
-Task = Callable[[Callable[[str, float, str], None]], Any]
+Task = Callable[[Callable[[str, float, str, list[str] | None], None]], Any]
 
 
 class JobManager:
@@ -110,7 +115,13 @@ class JobManager:
                 job.updated_at = job.stage_started
                 logger.info("job %s (%s) started on the %s lane", job_id, job.kind, lane)
 
-            def progress(stage: str, pct: float, detail: str = "", _job_id=job_id) -> None:
+            def progress(
+                stage: str,
+                pct: float,
+                detail: str = "",
+                facts: list[str] | None = None,
+                _job_id=job_id,
+            ) -> None:
                 with self._lock:
                     current = self._jobs.get(_job_id)
                     if current is None:
@@ -124,6 +135,10 @@ class JobManager:
                         current.stage_started = now
                     current.pct = round(float(pct), 4)
                     current.detail = detail
+                    # Facts are append-only, so the last list wins and a stage
+                    # that has nothing new to say cannot blank the panel.
+                    if facts:
+                        current.facts = list(facts)
                     current.updated_at = now
 
             try:

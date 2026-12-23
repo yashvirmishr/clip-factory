@@ -74,7 +74,7 @@ def main() -> int:
     baseline = current_rss_mb()
     thread.start()
 
-    def progress(stage: str, pct: float, detail: str = "") -> None:
+    def progress(stage: str, pct: float, detail: str = "", facts: list[str] | None = None) -> None:
         if not marks or marks[-1][1] != stage:
             marks.append((time.monotonic(), stage))
 

@@ -10,6 +10,7 @@ import json
 import os
 import shutil
 import subprocess
+import time
 from pathlib import Path
 from typing import Callable
 
@@ -54,10 +55,10 @@ from .pipeline.signals import (
 from .pipeline.windows import Window, build_windows, snap_windows
 from .textvec import cosine, starts_with_deictic, vector
 
-Progress = Callable[[str, float, str], None]
+Progress = Callable[[str, float, str, list[str] | None], None]
 
 
-def _noop(stage: str, pct: float, detail: str = "") -> None:  # pragma: no cover
+def _noop(*_args, **_kwargs) -> None:  # pragma: no cover
     return
 
 
@@ -168,11 +169,54 @@ def relink(source: SourceInfo, path: str | Path) -> SourceInfo:
 
 
 CHAT_FILE = "chat.json"
+
+# Where transcription sits on the overall progress bar.
+#
+# The numbers elsewhere in analyze() are not evenly spaced on purpose: each one
+# is a measured share of the reference run in docs/perf-baseline.md, where
+# transcription took 186 s of 288 s and window building 80 s. A bar that gave
+# transcription a quarter of the track would sit motionless through most of the
+# job, which reads as a hang rather than as progress.
+TRANSCRIBE_SPAN = (0.07, 0.72)
 PROXY_FILE = "preview.mp4"
+
+def snippet(text: str, limit: int = 88) -> str:
+    """One collapsed line of transcript, for quoting in the activity feed."""
+
+    flat = " ".join(text.split())
+    if len(flat) <= limit:
+        return flat
+    return flat[: limit - 1].rstrip() + "\u2026"
+
+
+def format_span(seconds: float) -> str:
+    """Human clock for the activity feed: 1:05:09, or 12:30 under an hour."""
+
+    total = int(max(0.0, seconds))
+    hours, rest = divmod(total, 3600)
+    minutes, secs = divmod(rest, 60)
+    if hours:
+        return f"{hours}:{minutes:02d}:{secs:02d}"
+    return f"{minutes}:{secs:02d}"
 
 
 def proxy_path_for(source: SourceInfo) -> Path:
     return artifacts_for(source.id) / PROXY_FILE
+
+
+def proxy_playable(path: Path) -> bool:
+    """Is this a finished, seekable MP4 rather than a half-written one?
+
+    A killed encode leaves a file with frames and no index: it looks like a
+    preview on disk and fails to decode in the browser, so presence is not
+    enough. ffprobe opening it proves the moov atom made it.
+    """
+    try:
+        if path.stat().st_size < 10_000:
+            return False
+        return probe(path)["duration"] > 0
+    except Exception:  # MediaError, OSError, a truncated box
+        return False
 
 
 def build_proxy(source: SourceInfo, progress: Progress | None = None) -> Path:
@@ -182,10 +226,14 @@ def build_proxy(source: SourceInfo, progress: Progress | None = None) -> Path:
     """
 
     out = proxy_path_for(source)
-    if out.exists() and out.stat().st_size > 10_000:
+    if proxy_playable(out):
         return out
     if progress:
         progress("proxy", 0.1, "720p preview copy")
+    # Encode to a temporary name and rename when it is whole: an interrupted run
+    # must never leave a file that the next run (or the player) trusts.
+    partial = out.with_suffix(".part.mp4")
+    partial.unlink(missing_ok=True)
     result = subprocess.run(
         [
             FFMPEG, "-hide_banner", "-loglevel", "error", "-y",
@@ -194,14 +242,22 @@ def build_proxy(source: SourceInfo, progress: Progress | None = None) -> Path:
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "28",
             "-c:a", "aac", "-b:a", "128k",
             "-movflags", "+faststart",
-            str(out),
+            "-f", "mp4",
+            str(partial),
         ],
         capture_output=True,
         text=True,
         timeout=3600,
     )
-    if result.returncode != 0 or not out.exists() or out.stat().st_size < 10_000:
+    if result.returncode != 0 or not proxy_playable(partial):
+        partial.unlink(missing_ok=True)
         raise RuntimeError(f"could not build a preview copy: {result.stderr.strip()[:300]}")
+    try:
+        os.replace(partial, out)
+    except OSError:
+        # Windows refuses the rename while a player holds the old file open;
+        # serve the new encode under its temporary name instead of failing.
+        out = partial
     if progress:
         progress("proxy", 1.0, "preview ready")
     return out
@@ -329,10 +385,10 @@ def ensure_audio_artifacts(source: SourceInfo, progress: Progress) -> tuple[Path
     work = artifacts_for(source.id)
     wav = work / "audio.wav"
     peaks = work / "peaks.npz"
-    progress("audio", 0.05, "extracting 16 kHz mono")
+    progress("audio", 0.02, "extracting 16 kHz mono")
     extract_audio(source.path, wav, SETTINGS.audio)
     if not peaks.exists():
-        progress("audio", 0.12, "building peak pyramid")
+        progress("audio", 0.05, "building peak pyramid")
         np.savez_compressed(peaks, **peak_pyramid(wav))
     return wav, peaks
 
@@ -375,6 +431,7 @@ def _transcribe(
     duration: float,
     language: str = "auto",
     translate: bool = False,
+    facts: list[str] | None = None,
 ):
     from .hardware import find_whisper_cli
 
@@ -387,7 +444,33 @@ def _transcribe(
         language=language,
         translate=translate,
     )
-    progress("transcribe", 0.2, f"backend: {backend.name}")
+    # Transcription dominates the wall clock on a long source (~65% of the
+    # reference run), so it owns most of the bar. Reporting each finished chunk
+    # keeps it moving instead of sitting still for ten minutes.
+    span_start, span_end = TRANSCRIBE_SPAN
+
+    def on_chunk(done: int, total: int) -> None:
+        fraction = done / max(1, total)
+        # Transcription is the long silence in the middle of a run. One line per
+        # finished chunk turns it into a visible tally of how much of the video
+        # has actually been listened to, which is more reassuring than a bar
+        # that creeps by a few percent every forty seconds.
+        if facts is not None:
+            # The backend owns the chunk length; asking it keeps the tally
+            # honest if that ever changes.
+            chunk_s = getattr(backend, "chunk_seconds", 720.0) or 720.0
+            listened = min(duration, done * chunk_s)
+            facts.append(
+                f"listened to {format_span(listened)} of {format_span(duration)} ({done}/{total} chunks)"
+            )
+        progress(
+            "transcribe",
+            span_start + (span_end - span_start) * fraction,
+            f"transcribed {done}/{total} chunks",
+            facts,
+        )
+
+    progress("transcribe", span_start, f"backend: {backend.name}", facts)
     cache = transcript_cache_path(
         source,
         language,
@@ -412,7 +495,11 @@ def _transcribe(
     if isinstance(backend, StubASR):
         result = backend.transcribe(duration=duration)
     else:
-        result = backend.transcribe(wav, artifacts_for(source.id)) if hasattr(backend, "build_command") else backend.transcribe()
+        result = (
+            backend.transcribe(wav, artifacts_for(source.id), on_chunk=on_chunk)
+            if hasattr(backend, "build_command")
+            else backend.transcribe()
+        )
 
     cache.write_text(
         json.dumps(
@@ -427,7 +514,7 @@ def _transcribe(
         ),
         "utf-8",
     )
-    progress("transcribe", 0.45, f"{len(result.utterances)} utterances")
+    progress("transcribe", span_end, f"{len(result.utterances)} utterances", facts)
     return result.utterances, result.backend, result.language or normalise(language)
 
 
@@ -473,6 +560,24 @@ def analyze(
 ) -> AnalysisResult:
     progress = progress or _noop
     warnings: list[str] = []
+    started_at = time.perf_counter()
+    # Everything the run has actually learned about this video, newest last. A
+    # progress bar can only say how far along a stage is; these are the facts a
+    # person wants while waiting (how many words, how many moments, how many
+    # survived the gates), and they are free to collect - all of it is already
+    # computed below.
+    facts: list[str] = []
+    latest = {"stage": "", "pct": 0.0, "detail": ""}
+
+    def report(stage: str, pct: float, detail: str = "") -> None:
+        """Every progress call goes through here so a fact can be attached."""
+        latest.update(stage=stage, pct=pct, detail=detail)
+        progress(stage, pct, detail, facts)
+
+    def note(line: str) -> None:
+        """Record a fact and push it out immediately, without moving the bar."""
+        facts.append(line)
+        report(latest["stage"], latest["pct"], latest["detail"])
 
     if not force:
         cached = db.get_analysis(source.id)
@@ -482,12 +587,15 @@ def analyze(
 
     wav, peaks_path = ensure_audio_artifacts(source, progress)
 
-    progress("audio", 0.16, "computing energy / flux / zcr")
+    report("audio", 0.065, "computing energy / flux / zcr")
     analysis = compute_features(wav, SETTINGS.audio)
+    speech_frames = int(analysis.mask.sum()) if analysis.mask.size else 0
+    speech_pct = 100.0 * speech_frames / max(1, analysis.mask.size)
+    note(f"{speech_pct:.0f}% of the audio track is speech")
 
     utterances, asr_backend, detected_language = _transcribe(
         source, wav, subtitle_path, progress, source.duration,
-        language=language, translate=translate,
+        language=language, translate=translate, facts=facts,
     )
     # Gates judge script against what the transcript actually turned out to be.
     expected_script = script_for_language(detected_language or language)
@@ -497,11 +605,15 @@ def analyze(
             "Install whisper.cpp (or import an .srt) for real results."
         )
 
-    progress("align", 0.5, "refining word timings")
+    spoken = sum(len(u.text.split()) for u in utterances)
+    note(f"{spoken:,} words in {len(utterances):,} utterances, heard as {detected_language or language}")
+
+    report("align", 0.73, "refining word timings")
     all_words = refine_words(flat_words(utterances), analysis)
 
-    progress("windows", 0.56, "building sentence-aligned windows")
+    report("windows", 0.78, "building sentence-aligned windows")
     windows = build_windows(utterances, SETTINGS.windows)
+    note(f"{len(windows):,} sentence-aligned moments")
     if windows:
         # Snapping is cosmetic: it moves edges onto real edits so a clip does not
         # open mid-transition. When detection finds nothing (audio-only sources,
@@ -516,7 +628,7 @@ def analyze(
                 SETTINGS.windows.min_s,
                 SETTINGS.windows.max_s,
             )
-            progress("windows", 0.58, f"snapped to {len(cuts)} scene cuts")
+            report("windows", 0.80, f"snapped to {len(cuts)} scene cuts")
     if not windows:
         warnings.append("No speech found above the window threshold.")
         empty = AnalysisResult(
@@ -545,7 +657,7 @@ def analyze(
         else:
             warnings.append("No chat replay - chat weight redistributed to other signals.")
 
-    progress("signals", 0.64, f"scoring {len(windows)} windows")
+    report("signals", 0.88, f"scoring {len(windows)} windows")
     raw: dict[str, list[float]] = {k: [] for k in ("audio", "excitement", "chat", "speech", "hook_lexicon")}
     features_list: list[WindowFeatures] = []
     words_by_window: list[list] = []
@@ -582,13 +694,15 @@ def analyze(
         )
 
     # ---- gates ---------------------------------------------------------
-    progress("gates", 0.72, "applying quality gates")
+    report("gates", 0.90, "applying quality gates")
     for candidate, window, feats, words in zip(scored, windows, features_list, words_by_window):
         gates = evaluate_gates(
             window, feats, words, SETTINGS.gates, source.duration, expected_script
         )
         candidate.gates = gates
         candidate.blocked = any(not g.passed and g.severity == "block" for g in gates)
+    passed_gates = sum(1 for c in scored if not c.blocked)
+    note(f"{passed_gates:,} of {len(scored):,} survived the gates")
 
     # ---- LLM scoring on a diverse shortlist only -----------------------
     # Spend the prompt budget on distinct moments, and let selection draw only
@@ -598,6 +712,7 @@ def analyze(
     profile = LEARNER.style_profile()
     shortlist = build_shortlist(scored, max(12, limit * 3))
     shortlisted_ids = {c.id for c in shortlist}
+    note(f"judging the top {len(shortlist)} distinct moments")
 
     for candidate in scored:
         if candidate.id not in shortlisted_ids:
@@ -623,7 +738,11 @@ def analyze(
             SETTINGS.blend.signal_weight, SETTINGS.blend.llm_weight,
         )
         if index % 4 == 0:
-            progress("score", 0.78 + 0.12 * (index / max(1, len(shortlist))), f"{index}/{len(shortlist)} windows")
+            report("score", 0.91 + 0.05 * (index / max(1, len(shortlist))), f"{index}/{len(shortlist)} windows")
+            # The scorer is reading these moments and judging them. Quoting one
+            # now and then makes the pause legible: this is what is being weighed.
+            if candidate.text.strip():
+                note(f'weighing: "{snippet(candidate.text)}"')
 
     # ---- personal re-ranker -------------------------------------------
     personal_model = personal.active()
@@ -641,9 +760,10 @@ def analyze(
         LEARNER.rerank(shortlist)
 
     # ---- selection -----------------------------------------------------
-    progress("select", 0.92, "picking non-overlapping clips")
+    report("select", 0.97, "picking non-overlapping clips")
     selected, dropped = select_clips(shortlist, SETTINGS.gates, limit=limit)
     selected = diversify_order(selected)
+    note(f"kept {len(selected)}, dropped {len(dropped)} for overlap or quality")
     for rank, candidate in enumerate(selected, start=1):
         candidate.rank = rank
 
@@ -678,7 +798,17 @@ def analyze(
     # with them. Hook overrides are text the user wrote and survive.
     db.clear_clip_edits(source.id, kind="captions")
     db.save_analysis(result)
-    progress("done", 1.0, f"{len(selected)} clips from {len(scored)} windows")
+    # Feed the measured run back into the estimator. Without this the pre-flight
+    # figure is frozen at whatever the machine looked like the day it was
+    # calibrated, which on a laptop that changes power plan is not a good memory.
+    try:
+        from . import estimate as _estimate
+
+        _estimate.record_actual(source.id, time.perf_counter() - started_at)
+    except Exception:  # noqa: BLE001
+        # Calibration is a convenience; never fail an analysis over it.
+        pass
+    report("done", 1.0, f"{len(selected)} clips from {len(scored)} windows")
     return result
 
 
