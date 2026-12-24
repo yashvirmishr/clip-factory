@@ -10,6 +10,12 @@ export default defineConfig({
         target: 'http://127.0.0.1:8756',
         changeOrigin: true,
       },
+      // FilmCraft Web is hosted by the backend from the data folder. Keep the
+      // browser's Host header so the editor's CSP matches the 5173 origin.
+      '/editor': {
+        target: 'http://127.0.0.1:8756',
+        changeOrigin: false,
+      },
     },
   },
   build: {

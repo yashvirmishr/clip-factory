@@ -31,6 +31,8 @@ Base URL: `http://127.0.0.1:8756/api` in development and with `scripts/run.cmd`.
 
 `status` is `queued`, `running`, `done` or `error`. `pct` is 0–1. On success, the result is attached to the job response as `analysis`.
 
+Job rows are saved in SQLite. `GET /api/jobs` lists live jobs plus past rows from the database (those carry `history: true`), and `GET /api/jobs/{id}` falls back to the saved row. A run that was queued or running when the app stopped is marked `error` with an interrupted message on the next start, except that `analyze` and `render` jobs are resumed from their persisted checkpoints, keeping the same job id. Other kinds (download, export, tool install, and so on) are not resumed and must be started again.
+
 ## System
 
 | Method | Path | Returns |
@@ -38,11 +40,21 @@ Base URL: `http://127.0.0.1:8756/api` in development and with `scripts/run.cmd`.
 | GET | `/api/health` | `ok`, version, data dir, busy flag, llama URL, whisper path |
 | GET | `/api/diagnostics` | Versions, data-directory sizes, disk free, for a bug report |
 | GET | `/api/readiness` | Every setup card's check, from one probe of the machine |
-| GET | `/api/tools` | ffmpeg and whisper.cpp: installed, resolved path, pinned version, and whether automatic install is supported |
+| GET | `/api/tools` | ffmpeg, whisper.cpp and llama-server: installed, resolved path, pinned version, and whether automatic install is supported |
 | POST | `/api/tools/{tool_id}/install` | Download, verify and unpack one tool as a `tool` job; 404 for an unknown id |
+| GET | `/api/storage` | Disk use per data folder, free space, and which folders can be cleared |
+| POST | `/api/storage/clean` | `{targets: ["renders" | "exports" | "artifacts"]}`: clear rebuildable folders; originals and models are never touched |
+| GET | `/api/updates/check` | Compare this version with the latest GitHub release; never installs anything |
+| GET | `/api/support/bundle` | Zip with diagnostics, recent job rows and the app log tail |
+| GET | `/api/editor` | FilmCraft editor status: installed, version, size, license |
+| POST | `/api/editor/install` | Download, verify and unpack FilmCraft Web as an `editor` job |
+| DELETE | `/api/editor` | Remove the FilmCraft copy |
+| GET | `/api/runner` | App-managed scoring runner: state, installed, active model and installed scoring models |
+| POST | `/api/runner/start?model_id=` | Start `llama-server` with an installed scoring model; 409 with the reason when it cannot |
+| POST | `/api/runner/stop` | Stop the managed runner and clear the address it set |
 | GET | `/api/hardware?refresh=false` | Hardware profile, tier advice, model recommendations |
 | GET | `/api/ffmpeg` | libass availability and hardware encoder availability |
-| GET | `/api/settings/llm` | Scoring runner address, its source and whether it answers |
+| GET | `/api/settings/llm` | Scoring runner address, its source, whether it answers, and the managed runner block |
 | POST | `/api/settings/llm` | Save a runner address; 409 when `CLIPPER_LLAMA_URL` owns it |
 | POST | `/api/settings/llm/test` | Probe an address without saving it |
 
@@ -67,10 +79,11 @@ Base URL: `http://127.0.0.1:8756/api` in development and with `scripts/run.cmd`.
 | GET | `/api/sources/{id}/estimate` | Predicted wall time with a low/high band and the assumptions behind it |
 | GET | `/api/session` | What to resume: last source, clip, area and preferences |
 | POST | `/api/session` | Merge a patch into the saved session |
-| GET | `/api/jobs` | The 20 most recent jobs, including `elapsed` wall time |
-| GET | `/api/jobs/{id}` | One job and its result; `facts` lists what the run has found so far |
+| GET | `/api/jobs` | The 20 most recent jobs (live plus saved history rows), including `elapsed` wall time |
+| GET | `/api/jobs/{id}` | One job and its result; `facts` lists what the run has found so far; falls back to saved history |
 | GET | `/api/jobs/{id}/events` | SSE stream: a frame per change, then the result |
 | GET | `/api/sources/{id}/analysis?shape=reel` | The stored analysis, or 404 |
+| GET | `/api/sources/{id}/renders` | The newest finished render on disk for each ranked clip, by clip id |
 | GET | `/api/sources/{id}/peaks?buckets=1400` | Min/max peak envelope, 50–4000 buckets |
 | GET | `/api/sources/{id}/thumb?t=0&w=320` | One JPEG still, cached on disk |
 | POST | `/api/sources/{id}/proxy` | Build the preview proxy as a job |

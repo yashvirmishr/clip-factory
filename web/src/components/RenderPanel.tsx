@@ -12,7 +12,7 @@ interface Preset {
   karaoke: string
 }
 
-interface RenderResult {
+export interface RenderResult {
   url: string
   filename: string
   quality?: string
@@ -65,9 +65,11 @@ interface RenderPanelProps {
   onNotify: (kind: 'ok' | 'error' | 'info', message: string) => void
   /** Lifts the finished file to the publish panel, which uploads by path. */
   onRendered?: (result: RenderResult | null) => void
+  /** Opens the rendered clip in the FilmCraft editor area. */
+  onOpenEditor?: (clipId: string) => void
 }
 
-export function RenderPanel({ sourceId, clipId, rank, request, onNotify, onRendered }: RenderPanelProps) {
+export function RenderPanel({ sourceId, clipId, rank, request, onNotify, onRendered, onOpenEditor }: RenderPanelProps) {
   const [presets, setPresets] = useState<Preset[]>([])
   const [preset, setPreset] = useState(getCaptionPreset)
   const [clipStyle, setClipStyle] = useState<string | null>(null)
@@ -393,6 +395,12 @@ export function RenderPanel({ sourceId, clipId, rank, request, onNotify, onRende
                 <Icon name="external" size={13} />
                 Open
               </a>
+              {onOpenEditor ? (
+                <button type="button" className="btn ghost sm" onClick={() => onOpenEditor(clipId)}>
+                  <Icon name="scissors" size={13} />
+                  Edit in FilmCraft
+                </button>
+              ) : null}
             </div>
           </div>
         ) : null}

@@ -229,6 +229,7 @@ async function startSidecar() {
         .filter(Boolean)
         .join(path.delimiter),
       CLIPPER_DATA_DIR: app.getPath('userData'),
+      CLIPPER_BUNDLED_TOOLS: path.join(ROOT, 'tools'),
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   })

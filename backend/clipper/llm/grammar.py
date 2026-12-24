@@ -8,13 +8,10 @@ a documented llama.cpp performance trap.
 
 from __future__ import annotations
 
+# llama.cpp's GBNF parser rejects indented rule continuations, so each rule
+# stays on one line.
 GRAMMAR = r'''
-root ::= "{" ws "\"score\"" ws ":" ws score ws "," ws
-         "\"hook\"" ws ":" ws short ws "," ws
-         "\"title\"" ws ":" ws short ws "," ws
-         "\"reason\"" ws ":" ws medium ws "," ws
-         "\"understands_standalone\"" ws ":" ws bool ws "," ws
-         "\"has_payoff\"" ws ":" ws bool ws "}"
+root ::= "{" ws "\"score\"" ws ":" ws score ws "," ws "\"hook\"" ws ":" ws short ws "," ws "\"title\"" ws ":" ws short ws "," ws "\"reason\"" ws ":" ws medium ws "," ws "\"understands_standalone\"" ws ":" ws bool ws "," ws "\"has_payoff\"" ws ":" ws bool ws "}"
 score ::= [0-9] | [1-9] [0-9] | "100"
 bool ::= "true" | "false"
 short ::= "\"" schar{0,70} "\""
@@ -24,10 +21,7 @@ ws ::= [ \t\n]{0,4}
 '''
 
 CRITIQUE_GRAMMAR = r'''
-root ::= "{" ws "\"standalone\"" ws ":" ws bool ws "," ws
-         "\"payoff\"" ws ":" ws bool ws "," ws
-         "\"verdict\"" ws ":" ws verdict ws "," ws
-         "\"note\"" ws ":" ws medium ws "}"
+root ::= "{" ws "\"standalone\"" ws ":" ws bool ws "," ws "\"payoff\"" ws ":" ws bool ws "," ws "\"verdict\"" ws ":" ws verdict ws "," ws "\"note\"" ws ":" ws medium ws "}"
 verdict ::= "keep" | "drop"
 bool ::= "true" | "false"
 medium ::= "\"" schar{0,160} "\""

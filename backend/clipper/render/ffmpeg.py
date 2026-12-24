@@ -196,6 +196,46 @@ def build_args(spec: RenderSpec) -> list[str]:
     return args
 
 
+def build_video_args(spec: RenderSpec) -> list[str]:
+    """Video-only encode used for one resumable render segment."""
+    args = [FFMPEG, "-hide_banner", "-loglevel", "error", "-y"]
+    if spec.start > 0:
+        args += ["-ss", f"{spec.start:.3f}"]
+    args += ["-i", str(spec.src), "-t", f"{spec.duration_s:.3f}"]
+    args += ["-filter_complex", build_filter_graph(spec), "-map", "[v]"]
+    if spec.filter_threads > 0:
+        args += ["-filter_complex_threads", str(spec.filter_threads)]
+    args += encoder_args(spec)
+    if spec.threads > 0:
+        args += ["-threads", str(spec.threads)]
+    args += ["-an", "-map_metadata", "-1", str(spec.out)]
+    return args
+
+
+def build_mux_args(spec: RenderSpec, concat_list: str) -> list[str]:
+    """Join finished video-only segments and mux the normalised source audio."""
+    args = [
+        FFMPEG, "-hide_banner", "-loglevel", "error", "-y",
+        "-f", "concat", "-safe", "0", "-i", concat_list,
+    ]
+    if spec.start > 0:
+        args += ["-ss", f"{spec.start:.3f}"]
+    args += ["-i", str(spec.src)]
+    args += ["-map", "0:v:0", "-map", "1:a:0?", "-c:v", "copy"]
+    if spec.quality != "draft":
+        args += ["-af", f"loudnorm=I={spec.loudness_lufs}:TP=-1.5:LRA=11"]
+    args += [
+        "-c:a", "aac",
+        "-b:a", "160k" if spec.quality == "draft" else "192k",
+        "-ar", "48000",
+        "-t", f"{spec.duration_s:.3f}",
+    ]
+    if spec.quality != "draft":
+        args += ["-movflags", "+faststart"]
+    args += ["-map_metadata", "-1", "-f", "mp4", str(spec.out)]
+    return args
+
+
 def ffprobe_duration(path: Path) -> float:
     try:
         output = subprocess.run(

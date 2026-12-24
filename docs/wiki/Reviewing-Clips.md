@@ -20,14 +20,14 @@ You can close the tab while this runs. The job is server-side; reopen the source
 
 ## The reel
 
-The **Clips** tab is the main reviewing surface; the ranked set it draws is the reel.
+The **Review** step is the main reviewing surface; the ranked set it draws is the reel. The full workspace shows the same reel in its **Clips** tab.
 
 - **Filters:** All, Approved, Rejected, Unreviewed. The counts are live.
 - **Search:** filters by hook text, transcript or the judge's reason.
 - **Sort:** rank, score or duration. Score and duration run high-to-low; rank runs first-to-last.
 - **View:** list or grid. List shows more evidence per row; grid shows more clips at once.
 - **Selection:** click a card to select it. Double-click to open it on the monitor.
-- **Verdicts:** the approve and reject buttons on the card, the Inspector or the Monitor all update the same state.
+- **Verdicts:** the approve and reject buttons on the card, the Inspector or the Monitor all update the same state. **All shown…** in the reel toolbar approves, rejects or clears every clip currently listed. **Ctrl Z** and **Ctrl Shift Z** undo and redo verdicts in order.
 
 Rejected cards stay in the reel, dimmed and marked, so a rejection never hides the evidence that produced it. Use the All filter to bring them back.
 
@@ -107,7 +107,7 @@ Trimming keeps the clip inside its source and re-derives caption pages and gates
 
 ### Captions
 
-The **Captions** tab is a read-only proof of the page layout: time range, lines, characters per second, line budget and warnings. It is deliberately read-only in the interface; the API and stored caption pages are the source of truth. See [Rendering and Export](Rendering-and-Export.md) for how those pages become burned-in text.
+The **Captions** tab is a proof of the page layout: time range, lines, characters per second, line budget and warnings. **Edit words** changes the text of any page while keeping its timings; **Save words** re-checks page limits and reading speed, and **Reset** returns to the transcript. A changed word is part of the render cache key, so the next render burns the new text. See [Rendering and Export](Rendering-and-Export.md) for how those pages become burned-in text.
 
 ### Coach
 
@@ -125,7 +125,7 @@ Playback speed defaults to 1×. Slow speeds are useful for checking caption timi
 
 ## The timeline
 
-The Timeline tab lays the whole source out as an audio envelope with ranked clip blocks on up to two lanes. Blocks are coloured by verdict. Click a block to select it and seek to its start; double-click to open it on the monitor. Drag anywhere on the timeline to scrub, use the zoom controls or **Fit** to change scale, and use the arrow keys (Shift for five seconds) when the ruler has focus. The playhead and monitor stay in sync.
+The Timeline tab (full workspace) lays the whole source out as an audio envelope with ranked clip blocks on up to two lanes. Blocks are coloured by verdict. Click a block to select it and seek to its start; double-click to open it on the monitor. Drag anywhere on the timeline to scrub, use the zoom controls or **Fit** to change scale, and use the arrow keys (Shift for five seconds) when the ruler has focus. The playhead and monitor stay in sync.
 
 It is a reading surface, not a multi-track editor. It does not draw scene cuts, caption blocks or gate markers.
 

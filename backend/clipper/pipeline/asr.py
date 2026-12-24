@@ -14,6 +14,7 @@ one ran.
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -22,7 +23,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..domain import Utterance, Word
+from ..domain import Utterance, Word, stable_id
 
 _TS_RE = re.compile(
     r"(?P<h>\d{1,2}):(?P<m>\d{2}):(?P<s>\d{2})[,.](?P<ms>\d{1,3})"
@@ -320,16 +321,46 @@ class WhisperCppASR:
                 raise
         return parts
 
+    def _resume_prefix(self, wav: Path, resume_key: str) -> str:
+        """Stable name for the per-chunk transcript checkpoints."""
+        if resume_key:
+            key = "".join(ch if ch.isalnum() or ch in "-_" else "-" for ch in resume_key)
+            return f"whisper-resume-{key[:80]}"
+        try:
+            size = wav.stat().st_size
+        except OSError:
+            size = 0
+        key = stable_id(
+            self.model_path, self.vad_model_path, self.language, self.translate,
+            self.chunk_seconds, wav.name, size,
+        )
+        return f"whisper-resume-{key}"
+
+    @staticmethod
+    def _load_chunk_checkpoint(path: Path) -> tuple[list[Word], str] | None:
+        try:
+            payload = json.loads(path.read_text("utf-8"))
+            if payload.get("version") != 1:
+                return None
+            words = [Word.model_validate(item) for item in payload.get("words") or []]
+            return words, str(payload.get("language") or "")
+        except (OSError, ValueError, TypeError, KeyError):
+            return None
+
     def transcribe(
         self,
         wav: str | Path,
         work_dir: str | Path,
         on_chunk: Callable[[int, int], None] | None = None,
+        resume_key: str = "",
     ) -> ASRResult:
         wav = Path(wav)
         work_dir = Path(work_dir)
-        # A killed build can leave chunk files behind; they are always
-        # disposable and would otherwise accumulate in the artifact directory.
+        resume_prefix = self._resume_prefix(wav, resume_key)
+        # A killed build can leave chunk WAVs and half-written whisper JSON
+        # behind; they are always disposable. Finished chunks live in their own
+        # checkpoint files and are kept so a restart continues after the last
+        # completed chunk instead of transcribing the whole file again.
         for stale in work_dir.glob("asr-chunk-*.wav"):
             stale.unlink(missing_ok=True)
         for stale in work_dir.glob("asr-[0-9][0-9][0-9].json"):
@@ -338,6 +369,7 @@ class WhisperCppASR:
         generated: list[Path] = []
         words: list[Word] = []
         language = "en"
+        completed = False
         try:
             try:
                 parts = self._chunks(wav, work_dir)
@@ -347,15 +379,42 @@ class WhisperCppASR:
                 parts = [(wav, 0.0)]
             generated = [part for part, _ in parts if part != wav]
             for index, (part, offset) in enumerate(parts):
-                # Keep the old single-pass artifact name for a short file; only
-                # real chunks get numbered temp JSON.
-                name = "asr" if len(parts) == 1 else f"asr-{index:03d}"
-                out_prefix = work_dir / name
-                outputs.append((part, Path(str(out_prefix) + ".json")))
-                part_words, detected = self._run(part, out_prefix)
-                for word in part_words:
-                    word.start = round(word.start + offset, 3)
-                    word.end = round(word.end + offset, 3)
+                checkpoint = work_dir / f"{resume_prefix}-{index:03d}.json"
+                restored = self._load_chunk_checkpoint(checkpoint) if len(parts) > 1 else None
+                if restored is not None:
+                    part_words, detected = restored
+                else:
+                    # Keep the old single-pass artifact name for a short file;
+                    # only real chunks get numbered temp JSON.
+                    name = "asr" if len(parts) == 1 else f"asr-{index:03d}"
+                    out_prefix = work_dir / name
+                    outputs.append((part, Path(str(out_prefix) + ".json")))
+                    raw_words, detected = self._run(part, out_prefix)
+                    part_words = [
+                        word.model_copy(
+                            update={
+                                "start": round(word.start + offset, 3),
+                                "end": round(word.end + offset, 3),
+                            }
+                        )
+                        for word in raw_words
+                    ]
+                    if len(parts) > 1:
+                        # Atomic replace: a crash while writing this file must
+                        # not leave a half JSON that looks like a finished chunk.
+                        temp = checkpoint.with_name(checkpoint.name + ".tmp")
+                        temp.write_text(
+                            json.dumps(
+                                {
+                                    "version": 1,
+                                    "language": detected,
+                                    "words": [word.model_dump() for word in part_words],
+                                },
+                                ensure_ascii=False,
+                            ),
+                            "utf-8",
+                        )
+                        os.replace(temp, checkpoint)
                 if index == 0:
                     language = detected or "en"
                 words.extend(part_words)
@@ -364,6 +423,7 @@ class WhisperCppASR:
                 # moves and one that looks hung.
                 if on_chunk is not None:
                     on_chunk(index + 1, len(parts))
+            completed = True
         finally:
             # Chunk WAVs are a temporary duplicate of the source audio; the
             # transcript cache is the durable artifact. The original full WAV
@@ -373,6 +433,9 @@ class WhisperCppASR:
             if generated:
                 for _, json_path in outputs:
                     json_path.unlink(missing_ok=True)
+            if completed:
+                for checkpoint in work_dir.glob(f"{resume_prefix}-*.json"):
+                    checkpoint.unlink(missing_ok=True)
         return ASRResult(words_to_utterances(words), self.name, language)
 
 

@@ -6,6 +6,8 @@ import type {
   ChatStatus,
   Clip,
   Diagnostics,
+  EditorProject,
+  EditorStatus,
   Estimation,
   FontCatalog,
   FramingStatus,
@@ -19,12 +21,15 @@ import type {
   Readiness,
   RunnerProbe,
   RunnerSettings,
+  RunnerStatus,
   SourceInfo,
   SourcePreview,
   SessionState,
   SourceRow,
+  StorageSummary,
   Suggestion,
   ToolsPayload,
+  UpdateInfo,
   SuggestionPreview,
   WeeklyState,
   LanguageEntry,
@@ -328,6 +333,47 @@ export const api = {
     return payload
   },
 
+  saveCaptions: async (
+    sourceId: string,
+    clipId: string,
+    pages: Array<Array<{ text: string; start: number; end: number }>>,
+  ) => {
+    forgetCaptions(sourceId, clipId)
+    const payload = await request<Captions>(`/sources/${sourceId}/clips/${clipId}/captions`, {
+      method: 'PUT',
+      body: JSON.stringify({ pages }),
+    })
+    captionCache.set(captionKey(sourceId, clipId), payload)
+    return payload
+  },
+
+  resetCaptions: async (sourceId: string, clipId: string) => {
+    forgetCaptions(sourceId, clipId)
+    const payload = await request<Captions>(`/sources/${sourceId}/clips/${clipId}/captions`, {
+      method: 'DELETE',
+    })
+    captionCache.set(captionKey(sourceId, clipId), payload)
+    return payload
+  },
+
+  sourceRenders: (sourceId: string) =>
+    request<{
+      renders: Record<
+        string,
+        {
+          url: string
+          filename: string
+          duration: number
+          bytes?: number
+          width?: number
+          height?: number
+          quality?: string
+          path?: string
+          cached?: boolean
+        }
+      >
+    }>(`/sources/${sourceId}/renders`),
+
   models: () => request<ModelsPayload>('/models'),
 
   tools: () => request<ToolsPayload>('/tools'),
@@ -352,6 +398,58 @@ export const api = {
 
   testRunner: (url: string) =>
     request<RunnerProbe>('/settings/llm/test', { method: 'POST', body: JSON.stringify({ url }) }),
+
+  runnerStatus: () => request<RunnerStatus>('/runner'),
+
+  startRunner: (modelId = '') =>
+    request<RunnerStatus>(`/runner/start${modelId ? `?model_id=${encodeURIComponent(modelId)}` : ''}`, {
+      method: 'POST',
+    }),
+
+  stopRunner: () => request<RunnerStatus>('/runner/stop', { method: 'POST' }),
+
+  editorStatus: () => request<EditorStatus>('/editor'),
+
+  installEditor: () => request<JobState>('/editor/install', { method: 'POST' }),
+
+  removeEditor: () => request<EditorStatus>('/editor', { method: 'DELETE' }),
+
+  editorProjects: () => request<{ projects: EditorProject[] }>('/editor/projects'),
+
+  saveEditorProject: async (name: string, bytes: ArrayBuffer) => {
+    const response = await fetch(`${BASE}/editor/projects?name=${encodeURIComponent(name)}`, {
+      method: 'POST',
+      body: bytes,
+      headers: { 'Content-Type': 'application/octet-stream' },
+    })
+    if (!response.ok) throw new Error(`Could not save the project (${response.status}).`)
+    return (await response.json()) as { name: string; bytes: number }
+  },
+
+  editorProjectUrl: (name: string) => `${BASE}/editor/projects/${encodeURIComponent(name)}`,
+
+  renameEditorProject: (name: string, newName: string) =>
+    request<{ name: string }>(`/editor/projects/${encodeURIComponent(name)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ new_name: newName }),
+    }),
+
+  deleteEditorProject: (name: string) =>
+    request<{ ok: boolean; name: string }>(`/editor/projects/${encodeURIComponent(name)}`, {
+      method: 'DELETE',
+    }),
+
+  storage: () => request<StorageSummary>('/storage'),
+
+  cleanStorage: (targets: string[]) =>
+    request<{ cleared: string[]; freed_bytes: number; removed_files: number; storage: StorageSummary }>(
+      '/storage/clean',
+      { method: 'POST', body: JSON.stringify({ targets }) },
+    ),
+
+  checkUpdates: () => request<UpdateInfo>('/updates/check'),
+
+  supportBundleUrl: () => `${BASE}/support/bundle`,
 
   diagnostics: () => request<Diagnostics>('/diagnostics'),
 

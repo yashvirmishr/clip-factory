@@ -13,7 +13,7 @@ Only one background job runs at a time. Rendering is queued behind an analysis a
 
 ## The render
 
-Open **Output** in the Inspector. The render section shows the delivery size, a caption preset, a framing strategy and the encoder once a render exists. Once a file is rendered, the same tab carries the **Publish** section for sending it to YouTube, X, TikTok or Instagram; see [Publishing](Publishing.md).
+Open **Render** in the guided flow, or **Output** in the Inspector of the full workspace. The render section shows the delivery size, a caption preset, a framing strategy and the encoder once a render exists. Once a file is rendered, the same tab carries the **Publish** section for sending it to YouTube, X, TikTok or Instagram; see [Publishing](Publishing.md).
 
 ### Caption presets
 
@@ -147,9 +147,13 @@ Try OTIO first, then FCP X XML (Final Cut Pro 10.6.8+), then FCP7 XML, then EDL.
 
 This is the no-editor path: nothing needs importing afterwards. Renders are reused from the render cache and hard-linked into the folder where the filesystem allows it, so a bake is not a second, slower renderer and does not double the disk use. A bake replaces the previous folder for that source, because a stale MP4 beside a fresh manifest is worse than no export at all. One clip failing to render is recorded in `manifest.json` and the rest of the reel still bakes.
 
+## Editing a rendered clip in FilmCraft
+
+**Edit in FilmCraft** in the render pane or the Publish step opens the Editor area with the finished MP4 queued for import. The first use asks to install FilmCraft (about 24 MB, checked against its published hash); the clip is then imported as a project item ready for the timeline. Save and Export in the editor download to your browser's Downloads folder. See [The Editor](The-Editor.md).
+
 ## Rendered-file locations
 
-Rendered MP4s live in the data directory under `renders/`, and are served from `/api/renders/<filename>`. Baked clips live under `exports/<source-id>/` and are served from `/api/sources/<id>/export/bake/file/<name>`. Export downloads are generated in memory and streamed; they are not stored as files.
+Rendered MP4s live in the data directory under `renders/`, and are served from `/api/renders/<filename>`. The newest render for each clip is listed by `GET /api/sources/{id}/renders`, so the Render and Publish steps still show a finished file after a reload. **This computer → Storage** can clear them when disk space is tight. Baked clips live under `exports/<source-id>/` and are served from `/api/sources/<id>/export/bake/file/<name>`. Export downloads are generated in memory and streamed; they are not stored as files.
 
 ---
 

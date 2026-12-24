@@ -8,10 +8,10 @@ This page takes you from a clean checkout to a rendered clip. The application ha
 |---|---|
 | Python 3.11+ | The API, pipeline and tests |
 | Node.js 20.19+ or 22.12+ | Vite 7 and the React frontend |
-| ffmpeg and ffprobe on `PATH` | Media probing, audio extraction, rendering and export; the build must include libass. On Windows the app can install a pinned build from Programs |
+| ffmpeg and ffprobe on `PATH` | Media probing, audio extraction, rendering and export; the build must include libass. On Windows the app can install a pinned build from Programs, and the installer bundles one |
 | A Chromium-based browser or the Electron shell | Video preview and the full workspace |
-| Optional: whisper.cpp binary | Real transcription; without it the app can use an API-supplied subtitle file or the deterministic stub |
-| Optional: a local llama.cpp server | LLM re-ranking; without it the labelled heuristic stub is used |
+| Optional: whisper.cpp binary | Real transcription; without it the app can use an API-supplied subtitle file or the deterministic stub. Bundled in the installer and installable from Programs |
+| Optional: a local llama.cpp server and a scoring model | LLM re-ranking; the app can start and stop `llama-server` for you with an installed scoring model, or you point it at your own. Without it the labelled heuristic stub is used |
 | Optional: `opencv-python-headless` | Face-aware framing (`pip install -r requirements-optional.txt`) |
 
 `yt-dlp` is installed from `requirements.txt` and is only needed for URL imports. Twitch chat replay needs a Twitch VOD URL but no account.
@@ -108,9 +108,11 @@ prompt). It is unsigned, so Windows SmartScreen warns on first launch. Pass
 `-SkipWeb` or `-SkipPython` to reuse existing inputs, and `-NoInstall` when
 `desktop\node_modules` is already current.
 
-The installed app carries its own Python and the built UI. ffmpeg, whisper.cpp
-and models are downloaded on demand from the setup dialog, so the installer
-stays small and the licenses stay with the publisher.
+The installed app carries its own Python, the built UI and the pinned ffmpeg,
+whisper.cpp and llama-server builds (`.build-release\bundled-tools`, pass
+`-SkipTools` to leave them out). Models and the optional FilmCraft editor are
+downloaded on demand from the app, so the installer stays small and the
+licenses stay with the publisher.
 
 ## Run the built app
 
@@ -136,13 +138,13 @@ If Electron exits with `app is undefined`, unset `ELECTRON_RUN_AS_NODE` for that
 
 ## First clip
 
-1. Open the **Library** area in the left rail.
-2. Choose **Demo stream** for a generated three-minute source, or press **Add source** and paste a file path / VOD URL.
-3. Choose **Analyze**. The header shows Audio, Transcribe, Signals, Score and Select progress.
-4. Open the **Clips** area. The selected clip appears in the **Inspector** and the **Monitor**.
-5. Approve or reject a few clips. Rejections can carry a short reason, which feeds the local learning loop.
-6. Open **Output** in the Inspector, pick a caption preset and framing mode, then choose **Render clip**.
-7. Download the MP4, bake the whole reel, or use **Handoff** to export a bundle with OTIO, FCP7 XML, FCP X XML or EDL.
+1. On the **Source** step, choose **Demo stream** for a generated three-minute source, or press **Add source** and paste a file path / VOD URL.
+2. Go to **Analyze** and choose **Analyze this source**. The bar shows Listening, Reading speech, Finding moments, Scoring and Picking clips.
+3. On **Review**, the selected clip appears in the monitor and the inspector.
+4. Approve or reject a few clips. Rejections can carry a short reason, which feeds the local learning loop.
+5. On **Render**, pick a caption preset and framing mode, then choose **Render clip**.
+6. On **Publish**, send the finished file to a connected destination; the step lists connected accounts and the upload queue, and **Manage accounts** opens the full workspace.
+7. Or open **Full workspace → Output** to bake the whole reel, use **Handoff** to export a bundle with OTIO, FCP7 XML, FCP X XML or EDL, or open **Editor** to edit a rendered clip in FilmCraft.
 
 If a source file is moved or renamed, the Library marks it **Missing**. **Source actions → Relink file…** points it at the new location and keeps the analysis, picks and edits. **Source actions → Remove from library…** forgets a source; only files inside `media/` can be deleted with it, and renders plus published posts stay.
 
@@ -152,7 +154,7 @@ If no ASR model or whisper binary is installed, transcription falls back to an A
 
 Open **Hardware & models** from the rail's **Settings** menu, the setup banner, or **File → Hardware & models**.
 
-The dialog reports CPU, memory, GPU, CUDA/Vulkan, free disk, ffmpeg and the recommended tier. The **Models** shelf lists ASR, VAD, scoring and face-tracking files as cards, with a count of what is installed, what it occupies on disk, and which speech model is listening. Filter by kind or type to find one. The **Programs** section installs ffmpeg and whisper.cpp.
+The dialog reports CPU, memory, GPU, CUDA/Vulkan, free disk, ffmpeg and the recommended tier. The **Models** shelf lists ASR, VAD, scoring and face-tracking files as cards, with a count of what is installed, what it occupies on disk, and which speech model is listening. Filter by kind or type to find one. The **Programs** section installs ffmpeg, whisper.cpp and llama-server. **Storage** shows what each data folder uses and clears rendered clips, export folders or analysis data on request; imported originals and models are never touched.
 
 - Downloads are resumable and leave a SHA-256 checksum beside the file.
 - **Check** asks the file itself, not the list: is it present and readable, does the header match the kind (ggml/GGUF/ONNX), does the recorded checksum still match, and — for speech models — does `whisper-cli` actually load it and transcribe a one-second test tone. Each result is listed separately, and **Check installed** runs them in sequence.
@@ -160,8 +162,9 @@ The dialog reports CPU, memory, GPU, CUDA/Vulkan, free disk, ffmpeg and the reco
 - **Add model** registers anything else you trust: a name, kind, http(s) download URL and file name, with an optional size and SHA-256. Custom entries live in `models/custom-models.json`, download like the shipped ones, and are checked against your SHA-256 when one is given. Remove one with the bin on its card; the file goes with it. A 64-character SHA-256 is the only way to prove a download is the file you intended — without one, Check can only confirm the bytes have not changed since download.
 - For any language other than English, download a **multilingual** Whisper model; an `.en` model only ever produces English, whatever language the analysis asks for.
 - **Face tracking (YuNet)** has no Activate button: install it and the render picks it up. It also needs `opencv-python-headless` from `requirements-optional.txt`; without that package the app reports why it is not in use.
-- whisper.cpp is not bundled. **Programs → Install whisper.cpp** fetches the pinned Windows build; otherwise put `whisper-cli.exe` in `<data>\bin` or on `PATH`. The dialog reports when the binary is missing.
-- A local llama.cpp server is optional. Configure it with `CLIPPER_LLAMA_URL` or `llama_url` in `config.json`.
+- **Programs → Install whisper.cpp** fetches the pinned Windows build (the installer bundles it); otherwise put `whisper-cli.exe` in `<data>\bin` or on `PATH`. The dialog reports when the binary is missing.
+- The scoring model runner is optional. Under **Scoring**, pick an installed scoring model and press **Start model**; the app starts `llama-server`, waits for it and stops it when the app exits. On Windows install `llama-server` from Programs first. You can still configure your own address with `CLIPPER_LLAMA_URL` or `llama_url` in `config.json`; the environment address wins.
+- **Help → About** checks GitHub for a newer release (it links to the page and never installs anything), and **Support bundle** saves a zip with diagnostics, recent jobs and the app log tail for a bug report. **Copy diagnostics** copies the same snapshot as text.
 
 ## Where data lives
 
@@ -180,7 +183,10 @@ Set `CLIPPER_DATA_DIR` to override it. The directory contains:
 | `artifacts/` | Per-source transcripts, peaks, signals and candidate artifacts |
 | `models/` | Downloaded model files, their checksums, and `custom-models.json` for models you added yourself |
 | `renders/` | Rendered MP4 masters |
-| `bin/` | Installed or hand-placed binaries such as `ffmpeg` and `whisper-cli`; first on `PATH` |
+| `exports/` | Baked reel folders written by the handoff flow |
+| `filmcraft-web/` | The optional FilmCraft editor, once installed |
+| `logs/` | App log and the managed `llama-server.log` |
+| `bin/` | Installed or hand-placed binaries such as `ffmpeg`, `whisper-cli` and `llama-server`; first on `PATH` |
 | `config.json` | Optional settings overrides |
 
 The Electron shell overrides the data location with Electron's `userData` folder, normally `%APPDATA%/clip-factory-desktop` on Windows. It keeps the desktop library separate from the browser/dev library.

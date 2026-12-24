@@ -412,6 +412,55 @@ export interface RunnerProbe {
 export interface RunnerSettings extends RunnerProbe {
   source: 'env' | 'config' | 'none'
   editable: boolean
+  managed?: RunnerStatus
+}
+
+export interface RunnerStatus {
+  state: 'stopped' | 'starting' | 'running' | 'error'
+  running: boolean
+  installed: boolean
+  server: string
+  url: string
+  model: string
+  error: string
+  models: Array<{ id: string; label: string; filename: string; size_gb: number }>
+  automatic_install: boolean
+}
+
+export interface EditorStatus {
+  installed: boolean
+  version: string
+  available_version: string
+  size_mb: number
+  homepage: string
+  license: string
+}
+
+export interface EditorProject {
+  name: string
+  bytes: number
+  modified: number
+}
+
+export interface StorageEntry {
+  name: string
+  label: string
+  bytes: number
+  cleanable: boolean
+}
+
+export interface StorageSummary {
+  data_dir: string
+  entries: StorageEntry[]
+  free_gb: number
+}
+
+export interface UpdateInfo {
+  current: string
+  latest: string
+  available: boolean
+  url: string
+  error: string
 }
 
 export interface ToolStatus {

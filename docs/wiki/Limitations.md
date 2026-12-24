@@ -8,7 +8,7 @@ The centre Timeline is a review and navigation surface: it shows the source, ran
 
 The intended workflow is: find and shape the clip here, then hand it to Premiere, Resolve or another editor through OTIO, FCP7 XML, EDL or a bundle.
 
-There is no global undo/redo across analysis, render, trim, hook or workspace changes. Individual surfaces offer local escape hatches (revert a hook edit, reset a trim, undo a verdict), but they are not a history stack.
+Undo/redo (`Ctrl Z` / `Ctrl Shift Z`) covers clip verdicts only. Analysis, render, trim, hook and workspace changes do not share that stack; individual surfaces offer local escape hatches (revert a hook edit, reset a trim, undo a suggestion).
 
 ## One source, one reel at a time
 
@@ -16,7 +16,7 @@ The analysis and export model is built around a source and its ranked reel. Ther
 
 Sources can be removed and relinked one at a time. Removal deletes only files under `media/` (URL downloads); an imported file is always left on disk. There is no multi-select cleanup, no batch relink and no background scan for missing files.
 
-Cancellation is cooperative: the analysis bar, a render and a bake each have a cancel control, but a native step already running (one ffmpeg pass, the current whisper chunk) finishes before the job stops. A cancelled bake keeps the clips it already finished. The queue is in memory, so restarting the backend loses queued work (completed files remain).
+Cancellation is cooperative: the analysis bar, a render and a bake each have a cancel control, but a native step already running (one ffmpeg pass, the current whisper chunk) finishes before the job stops. A cancelled bake keeps the clips it already finished. Job history is saved in SQLite. A run that was in flight when the app stopped is marked interrupted; `analyze` and `render` jobs resume from their checkpoints under the same job id, while other kinds (download, bake, tool install, publish) must be started again. Completed renders stay on disk and appear in the Render and Publish steps after a reload.
 
 ## Analysis is a ranking signal, not a verdict
 
@@ -38,7 +38,7 @@ The hook is generated text, not a claim checked against the world. The grounding
 
 No speech or language model ships with the repository. Transcription needs a separate `whisper-cli` binary plus an ASR model downloaded from Models (pick a multilingual one for non-English sources); the VAD model is optional but recommended. **Programs** can install ffmpeg and whisper.cpp automatically on Windows x64 only; elsewhere both come from the machine. Without them, transcription uses an API-supplied subtitle if one is provided; otherwise the deterministic stub runs, and that transcript is synthetic and must not be mistaken for real speech recognition.
 
-The local LLM is optional and is not managed as a child process. You run `llama-server` yourself and point `CLIPPER_LLAMA_URL` at it. Without it, the heuristic scorer runs and is labelled as such. The app does not download, launch, supervise or restart the inference server.
+The local LLM is optional. On Windows x64 the app can install `llama-server` from Programs and start or stop it with an installed scoring model (Setup → Scoring); it stops when the app exits. You can still run `llama-server` yourself and point `CLIPPER_LLAMA_URL` at it; the environment address wins. Without a model the heuristic scorer runs and is labelled as such.
 
 Model downloads are a curated manifest. The UI does not manage arbitrary GGUF files, LoRAs or fine-tunes. A model that fits the manifest but not current free memory can still be installed; activation warns, but the app cannot make it fit.
 
@@ -48,7 +48,7 @@ The engagement learner has stricter gates: 30 full-feature posts, at least 10 po
 
 ## Captions
 
-Caption **words** are read-only in the UI. You can inspect pages, word counts and CPS, but changing words means the `PUT /captions` API. There is no click-to-edit caption timeline, no per-word nudge control and no caption track in the NLE export.
+Caption **words** are editable in the Captions tab: **Edit words** changes the text of any page, keeps timings, and **Reset** returns to the transcript. Page limits and reading speed are re-checked on save. There is no per-word timing nudge, no click-to-edit caption timeline and no caption track in the NLE export.
 
 Caption **style** is editable per clip in the subtitle studio: font, size, colours, outline, bottom margin, case and word animation. Placement is bottom-centre only and alignment is not exposed. There is no arbitrary font upload or safe-area editor.
 
@@ -64,9 +64,9 @@ Output is fixed at 1080×1920 H.264/AAC. There is no 4K, no square or landscape 
 
 Rendering is one ffmpeg pass over the source segment. Very long clips, difficult sources and software encoding take time. Hardware encoding can fail after probing; the automatic retry is slower.
 
-Rendered files are cached by clip, preset, framing and caption pages. Changing the hook does not invalidate the cache because the picture did not change. Old renders are not garbage-collected automatically.
+Rendered files are cached by clip, preset, framing and caption pages. Changing the hook does not invalidate the cache because the picture did not change. Old renders are not removed automatically; **This computer → Storage** shows disk use and clears renders, export folders or analysis data on request.
 
-There is no render farm, distributed encoding, background render while the app is closed, or progress recovery after a restart.
+There is no render farm, distributed encoding, or background render while the app is closed. A render that is interrupted by a restart resumes from its segmented encoding checkpoints under the same job id; a render that cannot resume (for example, a missing clip or source) is marked in the job history and must be started again.
 
 ## Export
 
@@ -102,6 +102,8 @@ Workspace layout and custom themes live in `localStorage`. They do not travel wi
 
 The Marketplace is a local library, not an online catalogue. Sharing is a JSON file or clipboard copy; there is no install link, rating, moderation or remote update.
 
+The **Editor** area runs FilmCraft Web, a separate open-source project pinned at version 0.21.1 and downloaded on first use. Its web build is single-threaded; the desktop FilmCraft app has more working speed and a few more commands. Saves and exports download to the browser's Downloads folder; Clip Factory does not pick an output folder for them. See [The Editor](The-Editor.md).
+
 The Studio does not expose the `scheme` or `tags` fields. They are preserved from the base theme and can be changed in the JSON. A hand-inverted theme with the wrong scheme will render correctly but native browser widgets and scrollbars may use the wrong mode.
 
 Contrast checks are advisory. The app will not stop you from applying a theme with unreadable muted text or focus rings.
@@ -113,21 +115,23 @@ The UI is desktop-first. Compact layouts collapse panels and remain usable on a 
 ## Platform and operations
 
 The Windows installer is unsigned, per-user and builds from source with
-`scripts/build-release.ps1`; there is no auto-updater or code signing. It bundles
-the Python runtime and the built UI, but downloads ffmpeg, whisper.cpp and models
-on demand instead of bundling them, so the first run needs a connection. ffmpeg
-is GPLv3, whisper.cpp is MIT; the dialog names each license. Running from a
-checkout still needs a built
-`web/dist` and the repository virtualenv (falling back to `python` or
-`python3` on `PATH`).
+`scripts/build-release.ps1`; there is no code signing and no automatic update
+install. The script bundles the Python runtime, the built UI and the pinned
+ffmpeg, whisper.cpp and llama-server builds (pass `-SkipTools` to leave them
+out); models are still downloaded on demand, so real transcription needs a
+connection once. ffmpeg is GPLv3, whisper.cpp and llama-server are MIT; the
+dialog names each license. **Help → About → Check for updates** asks GitHub for
+the latest release and links to it; it never installs anything. Running from a
+checkout still needs a built `web/dist` and the repository virtualenv (falling
+back to `python` or `python3` on `PATH`).
 
 The backend is single-user and unauthenticated. It binds to loopback by default and must not be exposed to a network. Two backend processes against one SQLite data directory will contend for the database.
 
 The SQLite schema upgrades itself only for the columns it knows about: startup runs guarded `ALTER TABLE ... ADD COLUMN` statements and backfills the two analysis summary columns. There is no general migration versioning, so a change that rewrites or drops data still needs a fresh data directory or a manual migration.
 
-Analysis, renders, captions and thumbnails are stored on local disk without eviction. There is no storage quota, cleanup policy or project archive.
+Analysis, renders, captions and thumbnails are stored on local disk without automatic eviction. **This computer → Storage** shows each folder's size and can clear rendered clips, export folders or analysis data and previews; imported originals and models are never touched. There is no storage quota or project archive.
 
-There is no telemetry and no crash reporter. Diagnosing a problem requires the error text, job payload and local logs; the app cannot send them for you.
+There is no telemetry and no crash reporter. **Help → About → Support bundle** saves a zip with diagnostics, recent job rows and the app log tail; the app never sends it for you. It holds paths and versions, not transcripts, captions or media.
 
 ---
 

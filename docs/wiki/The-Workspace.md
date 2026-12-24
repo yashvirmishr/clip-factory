@@ -1,12 +1,13 @@
 # The Workspace
 
-Clip Factory is organised as three **areas** rather than one stage surrounded by
-permanent panels: **Library** (sources and ingest), **Clips** (the reel, monitor,
-timeline and inspector) and **Publish** (uploads, accounts, performance). A
-narrow rail on the left switches areas; each area owns one header and only the
-panes that belong to it. Nothing is permanently squeezed into a corner.
+Clip Factory is a guided room with a full cutting room behind it. The default
+screen walks one source through five **steps** — **Source**, **Analyze**,
+**Review**, **Render** and **Publish** — and each step owns the whole window, so
+nothing is squeezed into a corner. **Full workspace** in the top right returns
+the Library / Clips / Editor / Publish shell with the rail, the Clips tabs and
+the floating inspector.
 
-![The Clips area: source header, reel, and inspector](images/workspace-reel.png)
+![The Review step: reel, monitor and timeline, and the inspector](images/workspace-reel.png)
 
 ## The shell
 
@@ -14,37 +15,40 @@ panes that belong to it. Nothing is permanently squeezed into a corner.
 
 **File**, **Edit**, **View**, **Clip** and **Help** contain the main commands.
 Commands that need a selection disable themselves instead of failing after a
-click. **View** also jumps between areas (`Ctrl 1` / `Ctrl 2` / `Ctrl 3`) and
-between the Clips tabs (`1` / `2` / `3`). **Help → Take the tour** replays the
-first-run walkthrough from anywhere.
+click. **View** also jumps between the flow steps (`Ctrl 1` / `Ctrl 2` /
+`Ctrl 3`) and the Editor (`Ctrl 4`), and between the Clips tabs (`1` / `2` /
+`3`). **Edit → Undo last verdict** and **Redo verdict** are there too
+(`Ctrl Z` / `Ctrl Shift Z`). **Help → Take the tour** replays the first-run
+walkthrough from anywhere.
 
-The right side of the bar has the **Command** button and the keyboard-shortcut
-button. The command palette is the fastest way to find a command you have not
-memorised.
+The right side of the bar has **Full workspace**, the **Command** button and the
+keyboard-shortcut button. The command palette is the fastest way to find a
+command you have not memorised.
 
-### Rail
+### Step bar and footer
 
-| Area | What it holds | Shortcut |
-|---|---|---|
-| **Library** | Source list, ingest form, source player, facts and analysis quality | `Ctrl+1` |
-| **Clips** | The reel, the monitor and timeline, and the clip inspector | `Ctrl+2` |
-| **Publish** | Upload queue, connected accounts, performance and learning | `Ctrl+3` |
+The bar under the menu bar is the whole flow: **Source → Analyze → Review →
+Render → Publish**. The active step carries its number, a completed step shows a
+check, and a step that needs work first stays locked. Select a step to go back or
+forward. The source picker on the right of the bar shows the current file,
+duration and a menu to switch or add a source.
 
-The **Publish** icon carries a badge while uploads are queued or running. The
-gear at the bottom of the rail opens **This computer**, **Theme studio**,
-**Keyboard shortcuts** and **About**.
+The footer names the action for the current step (**Read the speech and find the
+moments**, **Make the vertical video**, **Upload and track posts**) and carries
+**Back** plus a primary button for the next step. The status bar stays visible
+throughout.
 
 ### Headers
 
-Every area has one 52 px header. It always carries the area name, the current
-subject, and the actions for that subject — for Clips that is the source picker,
-the source format, **Re-analyze** and the **Clips / Monitor / Timeline** switch.
-Secondary controls live on a second row inside the list (filters, search, sort),
-not in a third strip across the app.
+Every step has one 40 px header. It carries the step number and name, the
+source and its format, and the actions for that step — **Re-analyze** on
+Review, the output size on Render, the rendered count on Publish. Secondary
+controls live inside the panes (filters, search, sort), not in a third strip
+across the app.
 
-## Library
+## Source
 
-![The Library area: sources, player, file facts and analysis quality](images/workspace-library.png)
+![The Source step: sources, player, file facts and analysis quality](images/workspace-library.png)
 
 - **Sources** lists every imported source with duration, size, analyzed state and
   clip count. Select one to load its analysis. The search field narrows the list.
@@ -52,27 +56,28 @@ not in a third strip across the app.
   generates a self-contained test source.
 - The detail pane shows the player, the file facts, the speech and ranking
   backends, and the pipeline quality. **Re-analyze** re-runs analysis;
-  **Open in Clips** switches area with the source selected.
+  **Open in Clips** jumps to Review with the source selected.
 - **Source actions** holds rename, reveal and remove for the selected source.
 
-## Clips
+Analyze, Review, Render and Publish share the same left rail: the source id and
+format, the filter chips (All, Approved, Rejected, Unreviewed), search, sort and
+the ranked clip cards. A card shows its hook, timecode, score and quick
+approve/reject controls. The selected card is outlined in the accent colour.
 
-The header names the source and its format. The list below it is the ranked
-reel: filter chips (All, Approved, Rejected, Unreviewed), search, sort, and the
-list/grid switch. Each card shows the hook, the timecode, the score and quick
-approve/reject controls.
+## Analyze
 
-The **Clips / Monitor / Timeline** switch in the header changes the centre pane,
-not the whole screen:
+The Analyze step predicts the run before it starts and reports it live. Press
+**Analyze this source**; the source panel names the cost and its range, the bar
+across the top and the status bar both report the same clock, and the activity
+card lists what the run has found.
 
-| Tab | Purpose |
-|---|---|
-| **Clips** | The ranked reel: filters, search, list/grid views, approve and reject |
-| **Monitor** | Source preview, hook and caption overlays, 9:16 guides, transport and clip actions |
-| **Timeline** | The source audio envelope, ranked clip markers and playhead; click to select, double-click for the monitor |
+## Review
 
-Switch with `1`, `2`, `3`, or by clicking a tab. The tab counts update as clips
-are reviewed.
+The Review step puts three panes side by side: the rail, the monitor with the
+timeline underneath, and the inspector. The monitor plays the source, draws the
+hook and caption overlays, turns on 9:16 guides, loops and steps frames. The
+timeline below it lays the whole source out as an audio envelope with ranked
+clip blocks; click a block to select it, double-click for the monitor.
 
 ### Inspector
 
@@ -81,21 +86,74 @@ The right panel is always about the current clip. It has four tabs:
 | Tab | Contents |
 |---|---|
 | **Properties** | Final score, hook editor, signal bars, clip facts, quality scorecard, gates, trim, transcript window |
-| **Captions** | Caption pages with timings, characters per second, line layout and warnings |
+| **Captions** | Caption pages with timings, characters per second, line layout and warnings; **Edit words** changes page text, **Reset** returns to the transcript |
 | **Coach** | Evidence-backed suggestions, each with preview, apply and undo |
 | **Output** | Caption preset, framing, render action, rendered preview, handoff formats |
 
-Collapse it with `Ctrl+B`; the **View** menu can float it instead. Below 1240 px
-the inspector becomes a drawer over the stage so the reel keeps its width;
-`Esc` closes it.
+Collapse it with `Ctrl+B`. Below 1240 px the inspector column narrows to a rail
+and the panes reflow; the full workspace turns the inspector into a drawer over
+the stage instead.
+
+## Render
+
+![The Render step: rail, monitor and timeline, and the render pane](images/flow-render.png)
+
+The Render step keeps the rail, monitor and timeline, and gives the right side
+to the render pane: caption preset, framing strategy, render quality and the
+**Render clip** button. The selected clip's rendered file replaces the form
+once it exists, with the size, duration and a preview. **Edit in FilmCraft**
+sends the file to the Editor area. Finished renders stay on disk, so the Render
+and Publish steps still show them after a reload. **Next: Publish** becomes
+available with the file.
 
 ## Publish
 
-The **Queue** tab lists upload jobs with state, attempts, age and retry; it
-refreshes itself while a job is in flight. **Accounts** connects YouTube, X,
-TikTok and Instagram and shows measured posts. **Performance** holds the re-ranker's growth,
-warnings, clip quality and the local learning dataset. See
-[Publishing](Publishing.md) and [Learning from your posts](Learning.md).
+![The Publish step: rendered clips on the left, the file and destination on the right](images/flow-publish.png)
+
+The Publish step lists every clip with its render state. Choose a rendered clip
+to see its MP4 and the upload panel: destination, the OAuth client fields and
+**Connect**. Below it, **Accounts** lists connected accounts and **Upload queue**
+shows recent posts; **Manage accounts** opens the full Publish workspace. A clip
+with no render points back to Render instead. See [Publishing](Publishing.md).
+
+## Full workspace
+
+**Full workspace** (top right) toggles the older shell: a narrow rail on the left
+switches **Library**, **Clips**, **Editor** and **Publish** areas, each with one
+header and only its own panes.
+
+| Area | What it holds | Shortcut |
+|---|---|---|
+| **Library** | Source list, ingest form, source player, facts and analysis quality | `Ctrl+1` |
+| **Clips** | The reel, the monitor and timeline, and the clip inspector | `Ctrl+2` |
+| **Editor** | FilmCraft: an in-app video editor for a rendered clip | `Ctrl+4` |
+| **Publish** | Upload queue, connected accounts, performance and learning | `Ctrl+3` |
+
+The **Publish** icon carries a badge while uploads are queued or running. The
+gear at the bottom of the rail opens **This computer**, **Theme studio**,
+**Keyboard shortcuts** and **About**. **View → Guided flow** returns to the
+five steps.
+
+The Clips area keeps the older tabbed centre:
+
+| Tab | Purpose |
+|---|---|
+| **Clips** | The ranked reel: filters, search, list/grid views, approve and reject |
+| **Monitor** | Source preview, hook and caption overlays, 9:16 guides, transport and clip actions |
+| **Timeline** | The source audio envelope, ranked clip markers and playhead; click to select, double-click for the monitor |
+
+Switch with `1`, `2`, `3`, or by clicking a tab. The tab counts update as clips
+are reviewed. Below 1240 px the inspector becomes a drawer over the stage so the
+reel keeps its width; `Esc` closes it.
+
+## Publish areas
+
+In the full workspace, the **Queue** tab lists upload jobs with state, attempts,
+age and retry; it refreshes itself while a job is in flight. **Accounts**
+connects YouTube, X, TikTok and Instagram and shows measured posts.
+**Performance** holds the re-ranker's growth, warnings, clip quality and the
+local learning dataset. See [Publishing](Publishing.md) and
+[Learning from your posts](Learning.md).
 
 ## Watching a long analysis
 
@@ -165,6 +223,7 @@ or failed run can be reviewed rather than just disappearing.
 
 Each finished run is scored against what was predicted for it, and the median
 of recent ratios quietly corrects later estimates for this machine.
+
 ## Status bar
 
 The bottom rail reports the current activity and progress, the selected source
@@ -177,14 +236,16 @@ atelier) and the inspector toggle.
 - Collapse the inspector without losing its tab.
 - **View → Float inspector** detaches it into a movable window. Drag its bar,
   resize from the lower-right corner, double-click the bar or use the dock
-  button to return it.
-- **Edit → Reset layout** restores the default area, widths and tabs.
-- Area, tab choice, filters, sort order, view mode, inspector tab and monitor
-  settings are saved to `localStorage` under `clip-factory.workspace.v2`.
+  button to return.
+- **Edit → Reset layout** restores the default layout, widths and tabs.
+- Step, mode, area, tab choice, filters, sort order, view mode, inspector tab
+  and monitor settings are saved to `localStorage` under
+  `clip-factory.workspace.v2`.
 - Themes have their own store under `clip-factory.theme.v1`.
 
-At narrow widths the shell compacts around the stage. Areas stay one click away
-in the rail, and the inspector can float over the stage rather than squeezing it.
+At narrow widths the shell compacts around the stage. Steps stay one click away
+in the step bar, and the inspector can float over the stage rather than
+squeezing it.
 
 ## Commands and menus
 
@@ -205,9 +266,9 @@ Shortcuts are ignored while you are typing in a hook, trim or search field.
 | Action | Keys |
 |---|---|
 | Command palette | `Ctrl/Cmd+K` |
-| Library / Clips / Publish | `Ctrl 1` / `Ctrl 2` / `Ctrl 3` |
+| Library / Clips / Editor / Publish (full workspace) | `Ctrl 1` / `Ctrl 2` / `Ctrl 4` / `Ctrl 3` |
 | Toggle inspector | `Ctrl/Cmd+B` |
-| Clips / Monitor / Timeline | `1` / `2` / `3` |
+| Clips / Monitor / Timeline (full workspace) | `1` / `2` / `3` |
 | Shortcut reference | `?` |
 
 ### Review
@@ -218,6 +279,8 @@ Shortcuts are ignored while you are typing in a hook, trim or search field.
 | Approve selected clip | `A` |
 | Reject selected clip | `X` |
 | Render selected clip | `R` |
+| Undo last verdict / redo verdict | `Ctrl Z` / `Ctrl Shift Z` |
+| Bulk approve, reject or clear every clip shown | **All shown…** in the reel toolbar |
 | Dismiss the rejection bar / drawer | `Esc` |
 
 ### Monitor
@@ -235,7 +298,8 @@ Shortcuts are ignored while you are typing in a hook, trim or search field.
 Open the theme atelier from the swatch in the status bar, the rail's Settings
 menu, or **View → Theme studio**. The Marketplace applies a theme immediately;
 the Studio edits one with a live preview. Built-in themes cover light, dark and
-neutral rooms, and custom themes are stored locally.
+neutral rooms, and custom themes are stored locally. **Dark Pro** is the
+default.
 
 See [Themes](Themes.md) for the interface and the theme file format.
 
@@ -243,8 +307,8 @@ See [Themes](Themes.md) for the interface and the theme file format.
 
 There is no track stack, keyframe editor, effects panel or timeline trimming
 surface. The timeline is for reading the selected clip, not for building a
-multi-track sequence. Finishing belongs in the render flow or in the editor you
-hand the project to.
+multi-track sequence. Finishing belongs in the render flow, the Editor area
+(see [The Editor](The-Editor.md)) or the editor you hand the project to.
 
 ---
 

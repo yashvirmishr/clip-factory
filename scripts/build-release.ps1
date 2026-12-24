@@ -19,6 +19,7 @@
 param(
     [switch]$SkipWeb,
     [switch]$SkipPython,
+    [switch]$SkipTools,
     [switch]$NoInstall
 )
 
@@ -116,6 +117,15 @@ try {
 
     if (-not $SkipWeb -and -not (Test-Path -LiteralPath (Join-Path $repoRoot 'web\dist\index.html'))) {
         throw "web\dist is missing. Run without -SkipWeb."
+    }
+
+    $bundledTools = Join-Path $releaseDir 'bundled-tools'
+    New-Item -ItemType Directory -Path $bundledTools -Force | Out-Null
+    if (-not $SkipTools) {
+        Write-Step "Bundling ffmpeg, whisper.cpp and llama-server"
+        $bundleScript = Join-Path $repoRoot 'scripts\bundle-tools.py'
+        Invoke-Native -Exe $pythonExe -Arguments @($bundleScript, $bundledTools) -What 'Bundling programs'
+        Write-Ok "Programs are ready in .build-release\bundled-tools."
     }
 
     Write-Step "Packaging the desktop app"

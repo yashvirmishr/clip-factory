@@ -11,10 +11,11 @@ the LLM only re-ranks a short list, and the whole analysis pipeline peaks under
 90 MB of resident memory for a 3-minute source (see [Measured cost](#measured-cost),
 reproduced by `scripts/perf.py`).
 
-![The Clips area: ranked reel with the inspector](docs/wiki/images/workspace-reel.png)
+![The Review step: ranked reel, monitor and timeline, and the inspector](docs/wiki/images/workspace-reel.png)
 
-Navigation is three areas in the left rail: **Library** for sources and ingest,
-**Clips** for the reel, monitor, timeline and inspector, and **Publish** for
+Navigation is four areas in the left rail: **Library** for sources and ingest,
+**Clips** for the reel, monitor, timeline and inspector, **Editor** for FilmCraft
+(an open-source video editor that runs inside the app), and **Publish** for
 uploads, accounts and performance. Each area owns one header, so the source
 picker, the analyze action and the Clips / Monitor / Timeline switch live with
 the reel instead of in a second toolbar across the app.
@@ -23,7 +24,7 @@ The Library manages sources in place: **Relink** follows a moved file without
 re-analyzing it, and **Remove** deletes a media file only when the app downloaded
 it into its own folder, never an original you imported.
 
-The workspace ships with six themes and a Studio for making your own. Every panel,
+The workspace ships with seven themes and a Studio for making your own. Every panel,
 hairline and monitor tone comes from nine seeds; see [theme authoring](docs/theme-authoring.md)
 for the file format and a starter theme. The full manual starts at the
 [wiki](docs/wiki/Home.md).
@@ -65,6 +66,8 @@ Stop and resume any time; progress is saved. The tour is also under
 | Diversity/overlap/dedupe selection | working |
 | Caption page grouping with CPS + line-budget warnings, script-aware line breaking | working |
 | Subtitle studio: per-clip preset and overrides, apply to all, reset | working |
+| Caption word editing per page, with reset to transcript | working |
+| Bulk approve / reject / clear shown clips; undo/redo for verdicts | working |
 | Scene-cut detection, window snapping, shot boundaries | working |
 | Auto reframe: per-shot 9:16 crop from motion + skin; optional face model installable in Models | working |
 | Trim in/out with transcript, captions and gates kept in sync | working |
@@ -74,22 +77,26 @@ Stop and resume any time; progress is saved. The tour is also under
 | Coach: evidence-backed clip suggestions with preview, apply and undo | working |
 | Hardware probe + tier advisory + model recommendations | working |
 | Model manager: resumable downloads in-app (multilingual speech, scoring, face tracking), activation that survives restart | working |
+| Managed scoring runner: install llama-server (Windows), start/stop it with an installed scoring model | working |
+| In-app editor: FilmCraft Web installed on demand, rendered clips sent straight in, saves download back | working |
+| Stability: job history in SQLite, renders listed after reload, storage use + clear buttons, update check, support bundle | working |
 | Desktop shell (Electron + Python sidecar, orphan-proof) | working |
-| Windows installer (NSIS, per-user, bundled Python runtime; unsigned) | working |
+| Windows installer (NSIS, per-user, bundled Python runtime, ffmpeg, whisper.cpp and llama-server; unsigned) | working |
 | ASS/libass caption burn + vertical 1080x1920 render via ffmpeg | working |
 | Hardware encoder probing (AMF/NVENC used only when a test encode passes) | working |
 | Editor handoff: OTIO, FCP7 XML, FCP X XML, CMX 3600 EDL, SRT/VTT, bake-to-MP4s, zip bundle | working |
 | Publishing: YouTube/X/TikTok/Instagram upload with your own OAuth client, durable queue, retry, cancel | working |
 | Gold-set pick-quality harness + CI regression gate (shipped demo) + local real-VOD excerpt | working |
 | MIT license | working (see [LICENSE](LICENSE)) |
-| Code signing, bundled ffmpeg/whisper, auto-update, full two-hour real-VOD gold labels | **not yet built** |
+| Code signing, automatic update install, bundled models and FilmCraft, full two-hour real-VOD gold labels | **not yet built** |
 
-The reel now leaves the app: one zip carries an OTIO timeline, an FCP7 XML, an
-EDL, per-clip SRT captions and a manifest, all with timecodes from the same
-functions. What is *not* built is driving `filmcraft-cli` directly, because that
-alpha project has not published its command schema — inventing one would be a
-handoff that fails on the user's machine. OTIO is its documented import path, so
-that is the path this uses.
+The reel now leaves the app two ways. One zip carries an OTIO timeline, an FCP7
+XML, an FCP X XML, an EDL, per-clip SRT/VTT captions and a manifest, all with
+timecodes from the same functions. And the **Editor** area runs
+[FilmCraft](https://github.com/storytold/filmcraft)'s web build inside the app:
+install it once (pinned release, SHA-256 checked), send a rendered clip from the
+Render or Publish step, and edit it with a full timeline, effects, titles and
+colour. Saves and exports download to your Downloads folder.
 
 ---
 
@@ -261,13 +268,24 @@ hand-made dump works too.
 
 ### Getting the programs
 
-Cutting needs ffmpeg; real transcription needs whisper.cpp. Neither is bundled.
-**Hardware & models → Programs** installs the pinned Windows build of each in
-one click, verifies the publisher's SHA-256 before unpacking, and puts the
-executables in `<data>\bin`, which is first on `PATH`. A model with no program
-used to look exactly like "transcription is broken"; now the dialog names what
-is missing and offers the install. Automatic install is Windows-only — elsewhere
-put ffmpeg and `whisper-cli` in that folder or on `PATH`.
+Cutting needs ffmpeg; real transcription needs whisper.cpp; model scoring can
+use llama-server. The Windows installer bundles the pinned builds of all three.
+From a checkout, **This computer → Programs** installs the pinned Windows build
+of each in one click, verifies the publisher's SHA-256 before unpacking, and
+puts the executables in `<data>\bin`, which is first on `PATH`. Automatic install
+is Windows-only — elsewhere put ffmpeg, `whisper-cli` and `llama-server` in that
+folder or on `PATH`.
+
+### Setup, storage and help
+
+The managed scoring runner lives in **This computer → Scoring**: pick an
+installed scoring model and press **Start model**; the app starts `llama-server`
+and stops it when it exits. The same dialog shows **Storage** per data folder
+with buttons to clear rendered clips, export folders or analysis data; imported
+originals and models are never touched. In **Help → About**, **Check for
+updates** asks GitHub for the latest release, and **Support bundle** saves a zip
+with diagnostics, recent jobs and the app log tail. Job history is saved in
+SQLite, and rendered files are listed again after a reload.
 
 ### Getting a model
 

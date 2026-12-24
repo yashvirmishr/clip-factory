@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState, type JSX, type MouseEvent } from 'react'
 import { api, formatBytes, formatTime } from '../api'
 import type { Analysis, Estimation, SourceRow } from '../types'
 import { Icon } from '../workspace/Icon'
-import './library.css'
 
 export interface LibraryAreaProps {
   sources: SourceRow[]

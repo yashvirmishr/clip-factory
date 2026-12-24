@@ -70,7 +70,16 @@ def runner_settings() -> dict:
         if url
         else {"reachable": False, "models": [], "error": "No address set."}
     )
-    return {"url": url, "source": source, "editable": source != "env", **probe}
+    from . import runner
+
+    runner.refresh_state()
+    return {
+        "url": url,
+        "source": source,
+        "editable": source != "env",
+        "managed": runner.status(),
+        **probe,
+    }
 
 
 def save_runner(raw: str) -> dict:

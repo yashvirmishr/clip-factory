@@ -4,7 +4,7 @@ Clip Factory is a local-first cutting room for turning long videos into vertical
 
 It ingests a VOD, finds sentence-bounded moments, rejects the obvious failures, asks a model to judge a shortlist, and puts the result in an editor. You review the evidence, adjust the hook and trim, then render a 1080 × 1920 master or hand the whole reel to another editor as a timeline.
 
-![The Clips area: ranked reel with the inspector](images/workspace-reel.png)
+![The Review step: ranked reel, monitor and timeline, and the inspector](images/workspace-reel.png)
 
 ## The two ideas behind it
 
@@ -17,9 +17,10 @@ It ingests a VOD, finds sentence-bounded moments, rejects the obvious failures, 
 | Page | What it covers |
 |---|---|
 | [Getting Started](Getting-Started.md) | Install, run, and cut a first clip |
-| [The Workspace](The-Workspace.md) | Areas, rail, tabs, inspector, shortcuts and themes |
+| [The Workspace](The-Workspace.md) | The five-step flow, full workspace, inspector, shortcuts and themes |
 | [Reviewing Clips](Reviewing-Clips.md) | Read the reel, approve or reject, edit hooks and trims |
 | [Rendering and Export](Rendering-and-Export.md) | Captions, framing, MP4 output and NLE handoff |
+| [The Editor](The-Editor.md) | FilmCraft inside the app: install, send a rendered clip, get files back |
 | [Publishing](Publishing.md) | Upload to YouTube, X, TikTok or Instagram with your own developer app |
 | [Learning from your posts](Learning.md) | Connected accounts, engagement labels, the weekly model and coach |
 | [Themes](Themes.md) | The theme atelier, built-in themes and authoring |
@@ -32,14 +33,11 @@ It ingests a VOD, finds sentence-bounded moments, rejects the obvious failures, 
 
 ## One clip, end to end
 
-1. **Add a source.** Drop in a local file or paste a Twitch or YouTube VOD URL.
+1. **Source.** Drop in a local file or paste a Twitch or YouTube VOD URL on the **Source** step.
 2. **Analyze.** The source panel predicts the run and its range; a bar across the top and the status bar track it live. The pipeline transcribes, builds candidate windows, runs gates, scores and selects.
-3. **Read the reel.** Clips are ranked, searchable and filterable. Each one shows its score and hook.
-4. **Review.** Approve, reject with a reason, rewrite the hook, nudge the trim.
-5. **Check the monitor.** Captions, 9:16 guides, loop and frame stepping sit in one transport.
-6. **Render.** Pick a caption preset and framing mode. The MP4 is written locally.
-7. **Hand off.** Bake finished MP4s, or export a bundle with OTIO, FCP7 XML, FCP X XML and SRT/VTT captions.
-8. **Publish, then learn.** Queue the render to YouTube, X, TikTok or Instagram from the Output tab, then let **Publish → Accounts** sync how it did.
+3. **Review.** Clips are ranked, searchable and filterable. Each one shows its score and hook. Approve, reject with a reason, rewrite the hook, nudge the trim.
+4. **Render.** Pick a caption preset and framing mode. The MP4 is written locally. Hand off finished MP4s, open one in **FilmCraft** (the Editor area) for more editing, or export a bundle with OTIO, FCP7 XML, FCP X XML and SRT/VTT captions.
+5. **Publish, then learn.** Send the render to YouTube, X, TikTok or Instagram from the **Publish** step; accounts and the upload queue are listed on that step, and **Publish → Accounts** in the full workspace syncs how posts did.
 
 ## What is in the box
 
@@ -47,18 +45,20 @@ It ingests a VOD, finds sentence-bounded moments, rejects the obvious failures, 
 |---|---|
 | Sources | Local video, HTTP(S) VODs through `yt-dlp`, SRT/VTT through the API, optional Twitch chat replay |
 | Analysis | whisper.cpp or imported subtitles, sentence-bounded windows, scene-cut snapping, deterministic gates, optional LLM shortlist scoring |
-| Review | Ranked reel, filters, search, grid/list views, scorecard, signals, gates, hook editing, trim controls |
+| Review | Ranked reel, filters, search, grid/list views, scorecard, signals, gates, hook editing, trim controls, caption word editing, bulk approve/reject, undo/redo for verdicts |
 | Monitor | Source preview, caption overlay, hook overlay, 9:16 guides, loop, frame and second stepping |
 | Finish | Twelve caption presets with per-clip overrides, three framing strategies, optional face tracking, libass burn-in, -14 LUFS mix, 1080 × 1920 MP4 |
 | Handoff | Zip bundle, OTIO, FCP7 XML, FCP X XML, EDL, SRT/VTT; bake to MP4s; media referenced by absolute path |
+| Editor | FilmCraft (open source, MIT OR Apache-2.0) installed on demand and opened inside the app; rendered clips are sent straight in, saves download to your Downloads folder |
 | Publish | Direct upload from a rendered MP4 to YouTube, X, TikTok or Instagram, durable retry queue, bring-your-own OAuth client |
 | Learning | Local decision log and taste re-ranker, connected-account engagement analytics, gated weekly personal model, evidence-based coach suggestions |
-| Interface | Library / Clips / Publish areas, one header per area, resizable floating inspector, command palette, context menus, six built-in themes |
-| Distribution | One-command Windows setup from a checkout; unsigned per-user NSIS installer that bundles Python and the built UI |
+| Interface | Guided Source → Analyze → Review → Render → Publish flow with a full Library / Clips / Editor / Publish workspace, resizable floating inspector, command palette, context menus, seven built-in themes |
+| Operations | Start/stop the scoring model from Setup, storage use with clear buttons, update check, support bundle |
+| Distribution | One-command Windows setup from a checkout; unsigned per-user NSIS installer that bundles Python, the built UI and ffmpeg, whisper.cpp and llama-server |
 
 ## Local by default
 
-Clip Factory binds the API to `127.0.0.1`, stores its database and artifacts in a local data directory, and has no telemetry or hosted account. Connected accounts are optional OAuth clients you configure yourself; tokens live in the OS credential store, not in the database. The page requests its default UI typefaces from Google Fonts; offline, it falls back to system fonts. Other network access happens when you import a URL, fetch Twitch chat, download a model, publish or sync a post you started, or apply a custom theme that declares a remote font stylesheet.
+Clip Factory binds the API to `127.0.0.1`, stores its database and artifacts in a local data directory, and has no telemetry or hosted account. Connected accounts are optional OAuth clients you configure yourself; tokens live in the OS credential store, not in the database. The page requests its default UI typefaces from Google Fonts; offline, it falls back to system fonts. Other network access happens when you import a URL, fetch Twitch chat, download a model or program, install the FilmCraft editor, check for updates, publish or sync a post you started, or apply a custom theme that declares a remote font stylesheet.
 
 The desktop shell and the browser UI both talk to the same local API. The backend is a sidecar, not a hosted service.
 

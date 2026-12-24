@@ -248,6 +248,26 @@ CREATE TABLE IF NOT EXISTS policy_versions (
     payload TEXT NOT NULL,
     active INTEGER NOT NULL DEFAULT 0
 );
+
+-- Job history. Written by the job runner so a list of past runs survives a
+-- restart; rows left queued or running by a stopped process are marked when
+-- the app starts again.
+CREATE TABLE IF NOT EXISTS jobs (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    status TEXT NOT NULL,
+    stage TEXT NOT NULL DEFAULT '',
+    pct REAL NOT NULL DEFAULT 0,
+    detail TEXT NOT NULL DEFAULT '',
+    error TEXT NOT NULL DEFAULT '',
+    lane TEXT NOT NULL DEFAULT 'compute',
+    timings TEXT NOT NULL DEFAULT '{}',
+    facts TEXT NOT NULL DEFAULT '[]',
+    payload TEXT NOT NULL DEFAULT '{}',
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_jobs_created ON jobs(created_at);
 """
 
 
@@ -308,6 +328,12 @@ def init(db_path: Path | None = None) -> None:
         # as soon as they are due, which is what an empty value means.
         try:
             conn.execute("ALTER TABLE publish_jobs ADD COLUMN scheduled_at REAL NOT NULL DEFAULT 0")
+        except sqlite3.OperationalError:
+            pass
+        # Jobs that can resume after a restart keep the arguments needed to
+        # rebuild their task. Older rows simply have no arguments.
+        try:
+            conn.execute("ALTER TABLE jobs ADD COLUMN payload TEXT NOT NULL DEFAULT '{}'")
         except sqlite3.OperationalError:
             pass
         if added_summary:
@@ -674,3 +700,117 @@ def set_state(key: str, value: object) -> None:
             """,
             (key, json.dumps(value), time.time()),
         )
+
+
+def save_job(payload: dict) -> None:
+    """Record one job row. Called by the job runner on status changes."""
+    with connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO jobs (id, kind, status, stage, pct, detail, error, lane, timings, facts, payload, created_at, updated_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(id) DO UPDATE SET
+                status=excluded.status, stage=excluded.stage, pct=excluded.pct,
+                detail=excluded.detail, error=excluded.error, timings=excluded.timings,
+                facts=excluded.facts, payload=excluded.payload, updated_at=excluded.updated_at
+            """,
+            (
+                str(payload.get("id", "")),
+                str(payload.get("kind", "")),
+                str(payload.get("status", "queued")),
+                str(payload.get("stage", "")),
+                float(payload.get("pct", 0.0) or 0.0),
+                str(payload.get("detail", "")),
+                str(payload.get("error", "")),
+                str(payload.get("lane", "compute")),
+                json.dumps(payload.get("timings") or {}),
+                json.dumps(payload.get("facts") or []),
+                json.dumps(payload.get("payload") or {}),
+                float(payload.get("created_at", time.time()) or time.time()),
+                float(payload.get("updated_at", time.time()) or time.time()),
+            ),
+        )
+
+
+def _job_row(row: sqlite3.Row) -> dict:
+    end = float(row["updated_at"])
+    if row["status"] in ("queued", "running"):
+        end = time.time()
+    try:
+        timings = json.loads(row["timings"] or "{}")
+    except ValueError:
+        timings = {}
+    try:
+        facts = json.loads(row["facts"] or "[]")
+    except ValueError:
+        facts = []
+    return {
+        "id": row["id"],
+        "kind": row["kind"],
+        "status": row["status"],
+        "stage": row["stage"],
+        "pct": row["pct"],
+        "detail": row["detail"],
+        "error": row["error"],
+        "lane": row["lane"],
+        "timings": timings,
+        "facts": facts,
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+        "elapsed": round(max(0.0, end - float(row["created_at"])), 2),
+        "cancelling": False,
+        "history": True,
+    }
+
+
+def get_job(job_id: str) -> dict | None:
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
+    return _job_row(row) if row else None
+
+
+def list_job_history(limit: int = 30) -> list[dict]:
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM jobs ORDER BY created_at DESC LIMIT ?", (limit,)
+        ).fetchall()
+    return [_job_row(row) for row in rows]
+
+
+def interrupted_jobs() -> list[dict]:
+    """Rows left queued or running by a stopped process, oldest first.
+
+    Called before ``mark_stale_jobs`` so the startup hook can rebuild the
+    resumable ones and only mark the rest as interrupted.
+    """
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM jobs WHERE status IN ('queued', 'running') ORDER BY created_at"
+        ).fetchall()
+    out: list[dict] = []
+    for row in rows:
+        item = _job_row(row)
+        try:
+            item["payload"] = json.loads(row["payload"] or "{}")
+        except (ValueError, IndexError, KeyError):
+            item["payload"] = {}
+        out.append(item)
+    return out
+
+
+def mark_stale_jobs() -> int:
+    """Mark rows a stopped process left in flight. Returns how many."""
+    now = time.time()
+    with connect() as conn:
+        cursor = conn.execute(
+            """
+            UPDATE jobs
+               SET status='error',
+                   error='Interrupted when the app stopped. Start the run again.',
+                   detail='Interrupted by restart',
+                   updated_at=?
+             WHERE status IN ('queued', 'running')
+            """,
+            (now,),
+        )
+        return int(cursor.rowcount or 0)

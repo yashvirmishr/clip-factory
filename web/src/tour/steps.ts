@@ -56,7 +56,7 @@ export const TOUR_STEPS: TourStep[] = [
     anchor: 'render',
     title: 'Make the file.',
     body:
-      'Rendering writes a vertical MP4 with burned-in captions. The export bundle is for taking the edit into another editor.',
+      'Rendering writes a vertical MP4 with burned-in captions. The Publish step uploads it, and the Editor opens it in FilmCraft for changes beyond trim and captions.',
     action: { label: 'Render this clip', id: 'render' },
     secondary: { label: 'Finish the tour', id: 'finish' },
   },

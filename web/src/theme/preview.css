@@ -1,0 +1,463 @@
+/* ============================================================================
+   Theme preview miniature — guided-flow shell
+   Drawn with the selected theme's compiled variables. All sizes use em so the
+   card preview and the large studio preview share one layout.
+   ========================================================================== */
+
+.theme-preview {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: calc(var(--r) + 1px);
+  font-family: var(--font-ui);
+  /* Drawing scale for the miniature, not UI text: every size inside is em. */
+  font-size: 6px;
+  line-height: 1;
+}
+
+.theme-preview--card { height: 182px; }
+
+.theme-preview--large {
+  height: clamp(280px, 37vh, 430px);
+  border-radius: var(--r);
+  font-size: 10px;
+}
+
+/* menu bar */
+
+.tpr-menubar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.9em;
+  height: 2.8em;
+  padding: 0 1.1em;
+  background: var(--menu);
+  border-bottom: 1px solid var(--line);
+}
+
+.tpr-mark {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.15em;
+  width: 1.2em;
+  height: 1.2em;
+  padding: 0.15em;
+  background: var(--accent);
+  border-radius: 0.2em;
+}
+
+.tpr-mark i {
+  display: block;
+  background: var(--on-accent);
+}
+
+.tpr-mark i:first-child {
+  grid-row: span 2;
+}
+
+.tpr-brand {
+  font-family: var(--font-display);
+  font-size: 1.25em;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.tpr-menus {
+  display: flex;
+  gap: 0.35em;
+  margin-left: 0.4em;
+}
+
+.tpr-menus i {
+  display: block;
+  width: 1.1em;
+  height: 0.35em;
+  border-radius: 0.2em;
+  background: color-mix(in srgb, var(--ink) 36%, transparent);
+}
+
+.tpr-gap {
+  flex: 1;
+}
+
+.tpr-command {
+  display: flex;
+  align-items: center;
+  width: 5.4em;
+  height: 1.1em;
+  padding: 0 0.5em;
+  border: 1px solid var(--line);
+  border-radius: 0.25em;
+  background: var(--field);
+}
+
+.tpr-command i {
+  width: 45%;
+  height: 0.2em;
+  background: color-mix(in srgb, var(--ink) 28%, transparent);
+}
+
+/* flow bar */
+
+.tpr-flow {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  height: 3.2em;
+  padding: 0 1.1em;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line-strong);
+}
+
+.tpr-step {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.45em;
+  min-width: 0;
+  height: 1.8em;
+  padding: 0 0.55em;
+  border-radius: 0.35em;
+}
+
+.tpr-step-dot {
+  flex: none;
+  width: 0.7em;
+  height: 0.7em;
+  border: 1px solid var(--line-bright);
+  border-radius: 50%;
+}
+
+.tpr-step-bar {
+  display: block;
+  width: 52%;
+  height: 0.35em;
+  border-radius: 0.2em;
+  background: color-mix(in srgb, var(--ink) 22%, transparent);
+}
+
+.tpr-step[data-state='current'] {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+
+.tpr-step[data-state='current'] .tpr-step-dot {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.tpr-step[data-state='current'] .tpr-step-bar {
+  background: color-mix(in srgb, var(--ink) 70%, transparent);
+}
+
+.tpr-step[data-state='done'] .tpr-step-dot {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.tpr-step[data-state='done'] .tpr-step-bar {
+  background: color-mix(in srgb, var(--ink) 40%, transparent);
+}
+
+.tpr-step[data-state='locked'] {
+  opacity: 0.45;
+}
+
+/* body: bin / stage + timeline / inspector */
+
+.tpr-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.tpr-bin {
+  flex: 0 0 25%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6em;
+  padding: 0.9em;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+}
+
+.tpr-bin-head {
+  display: block;
+  width: 46%;
+  height: 0.4em;
+  border-radius: 0.2em;
+  background: var(--accent);
+}
+
+.tpr-row {
+  display: flex;
+  align-items: center;
+  gap: 0.55em;
+}
+
+.tpr-thumb {
+  flex: none;
+  width: 2.8em;
+  height: 1.65em;
+  border: 1px solid var(--line);
+  border-radius: 0.25em;
+  background: var(--raised);
+}
+
+.tpr-row--active .tpr-thumb {
+  border-color: var(--accent);
+  background: var(--wash);
+}
+
+.tpr-lines {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35em;
+}
+
+.tpr-lines b {
+  display: block;
+  width: 92%;
+  height: 0.4em;
+  border-radius: 0.2em;
+  background: color-mix(in srgb, var(--ink) 40%, transparent);
+}
+
+.tpr-lines i {
+  display: block;
+  width: 55%;
+  height: 0.35em;
+  border-radius: 0.2em;
+  background: color-mix(in srgb, var(--ink) 18%, transparent);
+}
+
+.tpr-row--active .tpr-lines b {
+  background: var(--accent);
+}
+
+.tpr-centre {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6em;
+  padding: 0.9em;
+  background: var(--bg);
+}
+
+.tpr-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  padding: 0.55em;
+  background: var(--stage);
+  border-radius: 0.4em;
+}
+
+.tpr-screen {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border: 1px solid var(--stage-line);
+  border-radius: 0.25em;
+  background:
+    radial-gradient(
+      ellipse at 50% 40%,
+      color-mix(in srgb, var(--stage-ink) 7%, transparent),
+      transparent 68%
+    ),
+    var(--stage-2);
+}
+
+.tpr-hook {
+  max-width: 84%;
+  color: var(--on-stage);
+  font-family: var(--font-display);
+  font-size: 1.35em;
+  line-height: 1.22;
+  text-align: center;
+}
+
+.tpr-screen-meta {
+  position: absolute;
+  top: 0.5em;
+  right: 0.7em;
+  color: color-mix(in srgb, var(--on-stage) 54%, transparent);
+  font-family: var(--font-mono);
+  font-size: 0.8em;
+}
+
+.tpr-play {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.5em;
+  height: 2.5em;
+  border: 1.5px solid color-mix(in srgb, var(--on-stage) 42%, transparent);
+  border-radius: 50%;
+  background: var(--accent);
+  transform: translate(-50%, -50%);
+}
+
+.tpr-play::after {
+  content: '';
+  display: block;
+  width: 0;
+  height: 0;
+  margin-left: 0.2em;
+  border-top: 0.42em solid transparent;
+  border-bottom: 0.42em solid transparent;
+  border-left: 0.7em solid var(--on-accent);
+}
+
+.tpr-timeline {
+  position: relative;
+  flex: none;
+  height: 2.6em;
+  padding: 0.35em 0.5em;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 0.35em;
+  background: var(--panel-2);
+}
+
+.tpr-wave {
+  display: block;
+  width: 100%;
+  height: 100%;
+  opacity: 0.8;
+  background: repeating-linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--accent) 55%, transparent) 0 0.28em,
+    transparent 0.28em 0.62em
+  );
+}
+
+.tpr-playhead {
+  position: absolute;
+  top: 0.25em;
+  bottom: 0.25em;
+  left: 38%;
+  width: 0.22em;
+  border-radius: 0.2em;
+  background: var(--accent);
+}
+
+.tpr-inspector {
+  flex: 0 0 25%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55em;
+  padding: 0.9em;
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+}
+
+.tpr-eyebrow {
+  display: block;
+  width: 48%;
+  height: 0.35em;
+  border-radius: 0.2em;
+  background: var(--accent);
+}
+
+.tpr-score {
+  color: var(--accent);
+  font-family: var(--font-display);
+  font-size: 3.4em;
+  line-height: 0.95;
+}
+
+.tpr-line {
+  display: block;
+  width: 74%;
+  height: 0.35em;
+  border-radius: 0.2em;
+  background: color-mix(in srgb, var(--ink) 16%, transparent);
+}
+
+.tpr-line--wide {
+  width: 100%;
+}
+
+.tpr-line--short {
+  width: 46%;
+}
+
+.tpr-field {
+  display: block;
+  height: 1.3em;
+  margin-top: 0.4em;
+  border: 1px solid var(--line);
+  border-radius: 0.25em;
+  background: var(--field);
+}
+
+.tpr-field--short {
+  height: 1em;
+  margin-top: 0;
+}
+
+.tpr-primary {
+  display: block;
+  height: 1.8em;
+  margin-top: auto;
+  border-radius: 0.3em;
+  background: var(--accent);
+}
+
+/* status bar */
+
+.tpr-status {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  height: 1.9em;
+  padding: 0 0.9em;
+  background: var(--accent);
+}
+
+.tpr-status-dot {
+  width: 0.5em;
+  height: 0.5em;
+  border-radius: 50%;
+  background: var(--on-accent);
+}
+
+.tpr-status-text {
+  width: 17%;
+  height: 0.25em;
+  background: color-mix(in srgb, var(--on-accent) 48%, transparent);
+}
+
+.tpr-status-text--strong {
+  width: 24%;
+}
+
+.tpr-status-text--short {
+  width: 10%;
+}
+
+.tpr-status-gap {
+  flex: 1;
+}

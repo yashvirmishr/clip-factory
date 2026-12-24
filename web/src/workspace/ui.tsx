@@ -1,4 +1,6 @@
 import { useId, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { formatTime } from '../api'
+import type { SourceRow } from '../types'
 import { Icon, type IconName } from './Icon'
 
 interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> {
@@ -26,6 +28,33 @@ export function IconButton({ icon, label, active, size = 'md', className, ...res
 
 export function Kbd({ children }: { children: ReactNode }) {
   return <kbd className="kbd">{children}</kbd>
+}
+
+/** Source facts shown in area headers: duration · size · fps, plus anything after. */
+export function SourceMeta({
+  source,
+  className = '',
+  children,
+}: {
+  source: SourceRow
+  className?: string
+  children?: ReactNode
+}) {
+  return (
+    <span className={`${className} num`.trim()}>
+      {formatTime(source.duration)}
+      <span aria-hidden="true"> · </span>
+      {source.width}×{source.height}
+      <span aria-hidden="true"> · </span>
+      {source.fps ? `${source.fps.toFixed(2)} fps` : 'fps —'}
+      {children ? (
+        <>
+          <span aria-hidden="true"> · </span>
+          {children}
+        </>
+      ) : null}
+    </span>
+  )
 }
 
 interface SegmentedOption<T extends string> {

@@ -34,7 +34,6 @@ export function themeVars(theme: ThemeDefinition): Record<string, string> {
   const stage3 = mix(stage, BLACK, 0.28)
   const stageAccent = mix(accent, stageInk, 0.32)
   const stageOk = mix(ok, stageInk, 0.35)
-  const stageWarn = mix(warn, stageInk, 0.32)
   const stageDanger = mix(danger, stageInk, 0.32)
   const scroll = mix(canvas, ink, dark ? 0.24 : 0.2)
   const scrollHover = mix(canvas, ink, dark ? 0.38 : 0.32)
@@ -80,12 +79,9 @@ export function themeVars(theme: ThemeDefinition): Record<string, string> {
     '--stage-line': withAlpha(stageInk, 0.15),
     '--stage-accent': stageAccent,
     '--stage-ok': stageOk,
-    '--stage-warn': stageWarn,
     '--stage-danger': stageDanger,
     '--scroll': scroll,
     '--scroll-hover': scrollHover,
-    '--dot': withAlpha(ink, 0.09),
-    '--grid': withAlpha(ink, 0.055),
     '--shadow': dark ? 'rgba(0, 0, 0, 0.65)' : 'rgba(0, 0, 0, 0.55)',
     '--toast-bg': stage3,
     '--toast-ink': stageInk,

@@ -23,7 +23,7 @@ const DEFAULT_SEEDS: ThemeSeeds = {
 }
 
 export const DEFAULT_SETTINGS: ThemeSettings = {
-  selectedId: BUILTIN_THEMES[0]?.id ?? 'cutting-desk',
+  selectedId: BUILTIN_THEMES[0]?.id ?? 'dark-pro',
   custom: [],
 }
 

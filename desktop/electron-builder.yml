@@ -18,6 +18,8 @@ extraResources:
     to: web/dist
   - from: ../.build-release/python
     to: python
+  - from: ../.build-release/bundled-tools
+    to: tools
   - from: ../LICENSE
     to: LICENSE
 

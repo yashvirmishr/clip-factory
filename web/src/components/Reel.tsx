@@ -21,6 +21,8 @@ interface ReelProps {
   filter: ClipFilter
   sort: ClipSort
   view: ClipView
+  /** The narrow review rail lists clips only, so it hides the grid toggle. */
+  showViewToggle?: boolean
   query: string
   hasSource: boolean
   analysis: Analysis | null
@@ -33,6 +35,8 @@ interface ReelProps {
   onOpen: (clip: Clip) => void
   onVerdict: (clipId: string, verdict: Verdict) => void
   onMenu: (clip: Clip, position: { x: number; y: number }) => void
+  /** Apply one verdict to every clip shown (filtered and searched). */
+  onBulk?: (action: 'approve' | 'reject' | 'clear', clipIds: string[]) => void
   onAnalyze: () => void
   onTour?: () => void
   onImport: () => void
@@ -48,6 +52,7 @@ export const Reel = memo(function Reel({
   filter,
   sort,
   view,
+  showViewToggle = true,
   query,
   hasSource,
   analysis,
@@ -60,6 +65,7 @@ export const Reel = memo(function Reel({
   onOpen,
   onVerdict,
   onMenu,
+  onBulk,
   onAnalyze,
   onTour,
   onImport,
@@ -116,14 +122,37 @@ export const Reel = memo(function Reel({
           <Icon name="chevron-down" size={12} />
         </label>
 
-        <div className="view-toggle">
-          <IconButton
-            icon={view === 'list' ? 'grid' : 'list'}
-            size="sm"
-            label={view === 'list' ? 'Switch to grid view' : 'Switch to list view'}
-            onClick={() => onView(view === 'list' ? 'grid' : 'list')}
-          />
-        </div>
+        {showViewToggle ? (
+          <div className="view-toggle">
+            <IconButton
+              icon={view === 'list' ? 'grid' : 'list'}
+              size="sm"
+              label={view === 'list' ? 'Switch to grid view' : 'Switch to list view'}
+              onClick={() => onView(view === 'list' ? 'grid' : 'list')}
+            />
+          </div>
+        ) : null}
+
+        {onBulk && clips.length > 1 ? (
+          <label className="select-wrap reel-bulk" title="Apply to every clip shown">
+            <Icon name="layers" size={13} />
+            <select
+              value=""
+              aria-label="Apply to every clip shown"
+              onChange={(event) => {
+                const action = event.target.value as 'approve' | 'reject' | 'clear' | ''
+                if (action) onBulk(action, clips.map((clip) => clip.id))
+                event.target.value = ''
+              }}
+            >
+              <option value="">All shown…</option>
+              <option value="approve">Approve all {clips.length}</option>
+              <option value="reject">Reject all {clips.length}</option>
+              <option value="clear">Clear verdicts</option>
+            </select>
+            <Icon name="chevron-down" size={12} />
+          </label>
+        ) : null}
       </div>
 
       {warningCount ? (

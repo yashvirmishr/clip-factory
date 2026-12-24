@@ -9,9 +9,18 @@ interface MenuBarProps {
   onRun: (command: AppCommand) => void
   onOpenPalette: () => void
   onOpenShortcuts: () => void
+  /** Switch between the guided flow and the full workspace. */
+  modeToggle?: { label: string; title: string; onClick: () => void }
 }
 
-export function MenuBar({ menus, commands, onRun, onOpenPalette, onOpenShortcuts }: MenuBarProps) {
+export function MenuBar({
+  menus,
+  commands,
+  onRun,
+  onOpenPalette,
+  onOpenShortcuts,
+  modeToggle,
+}: MenuBarProps) {
   const [openId, setOpenId] = useState<string | null>(null)
   const barRef = useRef<HTMLDivElement>(null)
   const popupRef = useRef<HTMLDivElement>(null)
@@ -150,6 +159,17 @@ export function MenuBar({ menus, commands, onRun, onOpenPalette, onOpenShortcuts
       </nav>
 
       <div className="menubar-right">
+        {modeToggle ? (
+          <button
+            type="button"
+            className="mode-toggle"
+            onClick={modeToggle.onClick}
+            title={modeToggle.title}
+          >
+            <Icon name="layers" size={13} />
+            <span>{modeToggle.label}</span>
+          </button>
+        ) : null}
         <button type="button" className="command-trigger" onClick={onOpenPalette} title="Command palette (Ctrl K)">
           <Icon name="search" size={13} />
           <span>Command</span>

@@ -5,9 +5,10 @@ a tour, and every step can be skipped.
 
 ## 1. One long video in
 
-Open the **Library** area and press **Add source**. Drop a file onto the window
-or pick one from disk, or paste a Twitch or YouTube VOD link. The app reads
-whatever you give it and keeps it, so the same video works on every later launch.
+The app opens on the **Source** step. Press **Add source**. Drop a file onto the
+window or pick one from disk, or paste a Twitch or YouTube VOD link. The app
+reads whatever you give it and keeps it, so the same video works on every later
+launch.
 
 ## 2. Is this computer ready?
 
@@ -25,7 +26,7 @@ Nothing here blocks you. Press **Continue** and fix what you like later, from
 
 ## 3. Let it watch the whole thing
 
-Open **Clips** and press **Analyze** in the header. Before it starts, the source
+Open **Analyze** and press **Analyze this source**. Before it starts, the source
 panel names the expected cost and its range; the estimate comes from measured
 runs on this machine, not a guess. During the run a bar across the top and the
 status bar both name the current step in plain words: Listening, Reading speech,
@@ -34,7 +35,7 @@ clock. A four-minute video takes under a minute on a laptop.
 
 ## 4. Read what it found
 
-The **Clips** area lists what it kept. Each card shows the hook, what the model
+The **Review** step lists what it kept. Each card shows the hook, what the model
 noticed, and the score. Open one to see the full picture in the inspector.
 
 ## 5. You get the last word

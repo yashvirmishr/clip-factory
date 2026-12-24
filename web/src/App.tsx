@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { api, formatClock, formatTime, formatTimecode, pollUntilDone, watchJob } from './api'
+import { api, formatClock, formatTimecode, pollUntilDone, watchJob } from './api'
 import type {
   Analysis,
   Estimation,
@@ -20,11 +20,19 @@ import { Inspector, type InspectorTab } from './components/Inspector'
 import { LibraryArea } from './components/LibraryArea'
 import { Monitor, type MonitorHandle, type OverlayMode } from './components/Monitor'
 import { PublishArea } from './components/PublishArea'
+import { RenderPanel, type RenderResult } from './components/RenderPanel'
 import { Reel, REJECT_REASONS, type ClipFilter, type ClipSort, type ClipView } from './components/Reel'
 import { Timeline } from './components/Timeline'
 import { RelinkDialog, RemoveDialog } from './components/SourceDialogs'
 import { UrlSheet, type UrlChoice } from './components/UrlSheet'
 import { WorkScreen } from './components/WorkScreen'
+import { FlowAnalyze, type FlowPhase } from './flow/FlowAnalyze'
+import { FlowBar } from './flow/FlowBar'
+import { FlowPublish } from './flow/FlowPublish'
+import { FlowRender } from './flow/FlowRender'
+import { FlowReview } from './flow/FlowReview'
+import type { FlowStep } from './flow/FlowBar'
+import { FlowFooter } from './flow/FlowFooter'
 import { CommandPalette } from './workspace/CommandPalette'
 import { ContextMenu } from './workspace/ContextMenu'
 import { Icon } from './workspace/Icon'
@@ -38,7 +46,7 @@ import { StatusBar } from './workspace/StatusBar'
 import type { AppCommand, MenuDefinition } from './workspace/types'
 import { useMediaQuery } from './workspace/useMediaQuery'
 import { usePersistentState } from './workspace/usePersistentState'
-import { IconButton, Segmented } from './workspace/ui'
+import { IconButton, Segmented, SourceMeta } from './workspace/ui'
 import { useTheme } from './theme/useTheme'
 import { TourOverlay } from './tour/TourOverlay'
 import { useTour } from './tour/useTour'
@@ -58,8 +66,11 @@ const AboutDialog = lazy(() =>
 const ShortcutsDialog = lazy(() =>
   import('./workspace/ShortcutsDialog').then((module) => ({ default: module.ShortcutsDialog })),
 )
+const EditorArea = lazy(() =>
+  import('./components/EditorArea').then((module) => ({ default: module.EditorArea })),
+)
 
-const PHASES = [
+const PHASES: FlowPhase[] = [
   { id: 'audio', label: 'Listening', stages: ['audio'] },
   { id: 'transcribe', label: 'Reading speech', stages: ['transcribe', 'align'] },
   { id: 'signals', label: 'Finding moments', stages: ['windows', 'signals', 'gates'] },
@@ -92,7 +103,11 @@ interface LayoutState {
   monitorOverlay: OverlayMode
   monitorLoop: boolean
   monitorGuides: boolean
+  flowMode: boolean
+  flowStep: FlowStep
 }
+
+type VerdictHistoryEntry = { sourceId: string; clipId: string; prev: Verdict | undefined }
 
 interface ContextState {
   x: number
@@ -115,7 +130,7 @@ function defaultFloatRect(): FloatRect {
 }
 
 const DEFAULT_LAYOUT: LayoutState = {
-  area: 'clips',
+  area: 'library',
   rightWidth: 400,
   rightOpen: true,
   inspectorFloating: false,
@@ -129,6 +144,18 @@ const DEFAULT_LAYOUT: LayoutState = {
   monitorOverlay: 'hook',
   monitorLoop: false,
   monitorGuides: false,
+  flowMode: true,
+  flowStep: 'source',
+}
+
+// Guided steps and workspace areas map onto each other, so either mode can be
+// saved as the source of truth and the other one follows.
+function stepForArea(area: Area): FlowStep {
+  return area === 'library' ? 'source' : area === 'clips' ? 'review' : 'publish'
+}
+
+function areaForStep(step: FlowStep): Area {
+  return step === 'publish' ? 'publish' : step === 'review' || step === 'render' ? 'clips' : 'library'
 }
 
 const MENUS: MenuDefinition[] = [
@@ -144,6 +171,9 @@ const MENUS: MenuDefinition[] = [
       'edit.copyTimecode',
       'edit.copyTranscript',
       '-',
+      'edit.undo',
+      'edit.redo',
+      '-',
       'edit.resetWorkspace',
     ],
   },
@@ -153,6 +183,7 @@ const MENUS: MenuDefinition[] = [
     items: [
       'view.library',
       'view.clips',
+      'view.editor',
       'view.publish',
       '-',
       'view.palette',
@@ -237,6 +268,9 @@ export default function App() {
   const [selectedClipId, setSelectedClipId] = useState<string | null>(null)
   const [verdicts, setVerdicts] = useState<Record<string, Verdict>>({})
   const [rejecting, setRejecting] = useState<string | null>(null)
+  // Verdict history for Undo and Redo. Other edits keep their own local undo.
+  const undoStackRef = useRef<VerdictHistoryEntry[]>([])
+  const redoStackRef = useRef<VerdictHistoryEntry[]>([])
   // The playhead lives in its own store so playback does not re-render the app.
   const [seekRequest, setSeekRequest] = useState<{ seconds: number; nonce: number } | null>(null)
   const [captions, setCaptions] = useState<import('./types').Captions | null>(null)
@@ -244,6 +278,8 @@ export default function App() {
   // Bumped when the same clip's pages change server-side (a trim re-cuts words).
   const [captionsNonce, setCaptionsNonce] = useState(0)
   const [renderRequest, setRenderRequest] = useState<{ clipId: string; nonce: number } | null>(null)
+  // Rendered files from this session, by clip id. Publish lists them.
+  const [renderedClips, setRenderedClips] = useState<Record<string, RenderResult>>({})
   const [setupOpen, setSetupOpen] = useState(false)
   // First-run tour: progress is persisted, readiness is fetched on demand.
   const tour = useTour()
@@ -334,6 +370,7 @@ export default function App() {
       setChat(null)
       setCaptions(null)
       setRenderRequest(null)
+      setRenderedClips({})
       setJob(null)
       setRejecting(null)
       if (!preserveTab) setLayout((current) => ({ ...current, centreTab: 'reel' }))
@@ -702,6 +739,7 @@ export default function App() {
       try {
         pushToast('info', force ? 'Re-analyzing…' : 'Analyzing…')
         jobSourceRef.current = id
+        setLayout((current) => (current.flowMode ? { ...current, flowStep: 'analyze' } : current))
         setJob(await api.analyze(id, { limit: 10, force }))
       } catch (error) {
         pushToast('error', `Could not start analysis: ${(error as Error).message}`)
@@ -745,6 +783,7 @@ export default function App() {
         const source = (finished as unknown as { analysis?: SourceInfo }).analysis
         await refreshSources()
         if (source?.id) await selectSource(source.id)
+        setLayout((current) => (current.flowMode ? { ...current, flowStep: 'analyze' } : current))
         setIngestPath('')
         setUrlPreview(null)
         setJob(null)
@@ -799,6 +838,7 @@ export default function App() {
         const source = await api.ingest(path)
         await refreshSources()
         await selectSource(source.id)
+        setLayout((current) => (current.flowMode ? { ...current, flowStep: 'analyze' } : current))
         setIngestPath('')
         pushToast('ok', `Ingested ${source.name}`)
       } catch (error) {
@@ -811,6 +851,20 @@ export default function App() {
   )
 
 
+  const patchVerdicts = useCallback(
+    (changes: Array<{ clipId: string; value: Verdict | undefined }>) => {
+      setVerdicts((current) => {
+        const next = { ...current }
+        for (const change of changes) {
+          if (change.value) next[change.clipId] = change.value
+          else delete next[change.clipId]
+        }
+        return next
+      })
+    },
+    [],
+  )
+
   const handleVerdict = useCallback(
     async (clipId: string, verdict: Verdict, reason = '') => {
       if (!selectedSourceId) return
@@ -820,27 +874,68 @@ export default function App() {
       }
       setRejecting(null)
       const previous = verdicts[clipId]
-      setVerdicts((current) => {
-        const next = { ...current }
-        if (verdict === 'undo') delete next[clipId]
-        else next[clipId] = verdict
-        return next
-      })
-      if (verdict === 'undo') return
+      if (previous === verdict) return
+      patchVerdicts([{ clipId, value: verdict === 'undo' ? undefined : verdict }])
+      if (verdict === 'undo') {
+        if (previous) {
+          undoStackRef.current.push({ sourceId: selectedSourceId, clipId, prev: previous })
+          redoStackRef.current = []
+        }
+        return
+      }
       try {
         const result = await api.decide(selectedSourceId, clipId, verdict, reason)
         setLearn(result.state)
+        undoStackRef.current.push({ sourceId: selectedSourceId, clipId, prev: previous })
+        redoStackRef.current = []
       } catch (error) {
-        setVerdicts((current) => {
-          const next = { ...current }
-          if (previous) next[clipId] = previous
-          else delete next[clipId]
-          return next
-        })
+        patchVerdicts([{ clipId, value: previous }])
         pushToast('error', `Feedback not saved: ${(error as Error).message}`)
       }
     },
-    [selectedSourceId, verdicts, pushToast],
+    [patchVerdicts, pushToast, selectedSourceId, verdicts],
+  )
+
+  const applyHistory = useCallback(
+    (direction: 'undo' | 'redo') => {
+      const from = direction === 'undo' ? undoStackRef.current : redoStackRef.current
+      const to = direction === 'undo' ? redoStackRef.current : undoStackRef.current
+      const entry = from.pop()
+      if (!entry) return
+      to.push({ ...entry, prev: verdicts[entry.clipId] })
+      patchVerdicts([{ clipId: entry.clipId, value: entry.prev }])
+    },
+    [patchVerdicts, verdicts],
+  )
+
+  const handleBulk = useCallback(
+    async (action: 'approve' | 'reject' | 'clear', clipIds: string[]) => {
+      if (!selectedSourceId || !clipIds.length) return
+      let changed = 0
+      try {
+        for (const clipId of clipIds) {
+          const current = verdicts[clipId]
+          if (action === 'clear' ? !current : current === action) continue
+          undoStackRef.current.push({ sourceId: selectedSourceId, clipId, prev: current })
+          patchVerdicts([{ clipId, value: action === 'clear' ? undefined : action }])
+          if (action !== 'clear') {
+            const result = await api.decide(
+              selectedSourceId,
+              clipId,
+              action,
+              action === 'reject' ? 'bulk' : '',
+            )
+            setLearn(result.state)
+          }
+          changed += 1
+        }
+        redoStackRef.current = []
+        pushToast('ok', changed ? `${changed} ${changed === 1 ? 'clip' : 'clips'} updated.` : 'Nothing to change.')
+      } catch (error) {
+        pushToast('error', `The update stopped: ${(error as Error).message}`)
+      }
+    },
+    [patchVerdicts, pushToast, selectedSourceId, verdicts],
   )
 
   const handleHookSaved = useCallback(
@@ -893,12 +988,33 @@ export default function App() {
         return
       }
       setSelectedClipId(clip.id)
-      setLayout((current) => ({ ...current, rightOpen: true, inspectorTab: 'output' }))
+      setLayout((current) =>
+        current.flowMode
+          ? { ...current, flowStep: 'render' as FlowStep }
+          : { ...current, rightOpen: true, inspectorTab: 'output' },
+      )
       setRenderRequest({ clipId: clip.id, nonce: Date.now() })
       pushToast('info', `Rendering clip ${clip.rank ? String(clip.rank).padStart(2, '0') : ''}…`)
     },
     [selectedClip, setLayout, pushToast],
   )
+
+  // Finished renders stay on disk, so a reload still fills the Render and
+  // Publish steps instead of asking for the same clip to be rendered again.
+  useEffect(() => {
+    if (!selectedSourceId || !analysis) return
+    let live = true
+    api
+      .sourceRenders(selectedSourceId)
+      .then((payload) => {
+        if (!live) return
+        setRenderedClips((current) => ({ ...payload.renders, ...current }))
+      })
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [analysis, selectedSourceId])
 
   // ---- first-run tour -----------------------------------------------------
 
@@ -1060,9 +1176,18 @@ export default function App() {
   const focusField = useCallback(
     (field: 'ingest' | 'source-search' | 'clip-search') => {
       if (field === 'clip-search') {
-        setLayout((current) => ({ ...current, area: 'clips', centreTab: 'reel' }))
+        setLayout((current) => ({
+          ...current,
+          area: 'clips',
+          centreTab: 'reel',
+          ...(current.flowMode ? { flowStep: 'review' as FlowStep } : null),
+        }))
       } else {
-        setLayout((current) => ({ ...current, area: 'library' }))
+        setLayout((current) => ({
+          ...current,
+          area: 'library',
+          ...(current.flowMode ? { flowStep: 'source' as FlowStep } : null),
+        }))
         window.dispatchEvent(new Event('clip-factory:focus-ingest'))
       }
       window.setTimeout(() => {
@@ -1075,28 +1200,66 @@ export default function App() {
     [setLayout],
   )
 
+  const goStep = useCallback(
+    (step: FlowStep) => {
+      setLayout((current) => ({
+        ...current,
+        flowStep: step,
+        // Review shows the inspector; the other steps keep the compact drawer shut.
+        ...(step === 'review' ? { rightOpen: !compact } : null),
+      }))
+    },
+    [compact, setLayout],
+  )
+
   const goArea = useCallback(
     (area: Area) => {
+      if (area === 'editor') {
+        // The editor is a workspace surface; the guided flow has no step for it.
+        setLayout((current) => ({ ...current, flowMode: false, area: 'editor' }))
+        return
+      }
+      if (layout.flowMode) {
+        goStep(stepForArea(area))
+        return
+      }
       setLayout((current) => ({
         ...current,
         area,
         ...(compact && area === 'clips' ? { rightOpen: false } : null),
       }))
     },
-    [compact, setLayout],
+    [compact, goStep, layout.flowMode, setLayout],
+  )
+
+  const openInEditor = useCallback(
+    (clipId?: string) => {
+      if (clipId) selectClip(clipId)
+      goArea('editor')
+    },
+    [goArea, selectClip],
   )
 
   // The tour crosses areas: ingest lives in the library, analysis and the
-  // verdict live in clips. Move the room before the spotlight lands.
+  // verdict live in clips. Move the room before the spotlight lands. In the
+  // guided flow, map those anchors to the matching steps instead of forcing
+  // the workspace, and leave the first two setup cards where they are.
   useEffect(() => {
     if (tour.state.status !== 'running') return
     if (tour.step.id === 'add') {
-      goArea('library')
+      if (layout.flowMode) goStep('source')
+      else goArea('library')
       window.dispatchEvent(new Event('clip-factory:focus-ingest'))
       return
     }
+    if (tour.step.id === 'welcome' || tour.step.id === 'ready') return
+    if (tour.step.id === 'analyze') {
+      if (layout.flowMode) goStep('analyze')
+      else goArea('clips')
+      return
+    }
     goArea('clips')
-  }, [tour.state.status, tour.step.id, goArea])
+  }, [tour.state.status, tour.step.id, goArea, goStep, layout.flowMode])
 
   const openSetup = useCallback(async () => {
     setSetupOpen(true)
@@ -1218,10 +1381,29 @@ export default function App() {
         disabled: !selectedClip?.text,
         run: () => void copyText(selectedClip?.text ?? '', 'Transcript'),
       },
+      {
+        id: 'edit.undo',
+        label: 'Undo last verdict',
+        group: 'Edit',
+        icon: 'refresh',
+        shortcut: 'Ctrl Z',
+        disabled: undoStackRef.current.length === 0,
+        run: () => applyHistory('undo'),
+      },
+      {
+        id: 'edit.redo',
+        label: 'Redo verdict',
+        group: 'Edit',
+        icon: 'refresh',
+        shortcut: 'Ctrl Shift Z',
+        disabled: redoStackRef.current.length === 0,
+        run: () => applyHistory('redo'),
+      },
       { id: 'edit.resetWorkspace', label: 'Reset layout', group: 'Edit', icon: 'refresh', danger: true, run: () => { setLayout({ ...DEFAULT_LAYOUT, floatRect: defaultFloatRect() }); pushToast('ok', 'Layout reset.') } },
 
       { id: 'view.library', label: 'Library', group: 'Go', icon: 'folder', shortcut: 'Ctrl 1', checked: layout.area === 'library', keywords: 'sources ingest bin area', run: () => goArea('library') },
       { id: 'view.clips', label: 'Clips', group: 'Go', icon: 'film', shortcut: 'Ctrl 2', checked: layout.area === 'clips', keywords: 'reel monitor timeline area', run: () => goArea('clips') },
+      { id: 'view.editor', label: 'Editor', group: 'Go', icon: 'scissors', shortcut: 'Ctrl 4', checked: layout.area === 'editor', keywords: 'filmcraft timeline edit effects area', run: () => goArea('editor') },
       { id: 'view.publish', label: 'Publish', group: 'Go', icon: 'upload', shortcut: 'Ctrl 3', checked: layout.area === 'publish', keywords: 'uploads accounts performance area', run: () => goArea('publish') },
 
       { id: 'view.palette', label: 'Command palette', group: 'View', icon: 'command', shortcut: 'Ctrl K', run: () => setPaletteOpen(true) },
@@ -1269,6 +1451,7 @@ export default function App() {
     return Object.fromEntries(list.map((command) => [command.id, command]))
   }, [
     analysis,
+    applyHistory,
     chat,
     copyText,
     exportBundle,
@@ -1444,9 +1627,27 @@ export default function App() {
       if (paletteOpen || shortcutsOpen || aboutOpen || setupOpen) return
     if (tour.state.status === 'running') return
 
-      if (mod && ['1', '2', '3'].includes(event.key)) {
+      if (mod && ['1', '2', '3', '4'].includes(event.key)) {
         event.preventDefault()
-        goArea(event.key === '1' ? 'library' : event.key === '2' ? 'clips' : 'publish')
+        goArea(
+          event.key === '1'
+            ? 'library'
+            : event.key === '2'
+              ? 'clips'
+              : event.key === '4'
+                ? 'editor'
+                : 'publish',
+        )
+        return
+      }
+      if (mod && !inField && event.key.toLowerCase() === 'z') {
+        event.preventDefault()
+        applyHistory(event.shiftKey ? 'redo' : 'undo')
+        return
+      }
+      if (mod && !inField && event.key.toLowerCase() === 'y') {
+        event.preventDefault()
+        applyHistory('redo')
         return
       }
       if (mod && event.key.toLowerCase() === 'b') {
@@ -1536,6 +1737,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [
     aboutOpen,
+    applyHistory,
     compact,
     goArea,
     handleVerdict,
@@ -1554,7 +1756,43 @@ export default function App() {
   const closeContext = useCallback(() => setContextMenu(null), [])
   const onRunCommand = useCallback((command: AppCommand) => command.run(), [])
 
-  const showRightDocked = !compact && layout.rightOpen && !layout.inspectorFloating
+  // Review, Render and Publish each own the screen in the guided flow.
+  const flowStep = layout.flowMode ? layout.flowStep : null
+  const reviewWorkspace = flowStep === 'review'
+  const renderWorkspace = flowStep === 'render'
+  const publishWorkspace = flowStep === 'publish'
+  const showRightDocked = !compact && !layout.inspectorFloating && (layout.rightOpen || reviewWorkspace)
+  // In the guided flow the step owns the screen, so the rendered area follows
+  // the step even if a saved workspace still carries an older area value.
+  const activeArea: Area = layout.flowMode ? areaForStep(layout.flowStep) : layout.area
+
+  // Guided-flow step state: a step is reachable when its inputs exist, and is
+  // marked done when its outcome is on disk or in memory. Render is done once
+  // the selected clip has a rendered file this session; Publish has no durable
+  // per-run flag yet, so it stays unticked.
+  const stepReady: Record<FlowStep, boolean> = {
+    source: true,
+    analyze: Boolean(selectedSourceId),
+    review: Boolean(analysis),
+    render: Boolean(selectedClip),
+    publish: Boolean(selectedSourceId),
+  }
+  const stepDone: Record<FlowStep, boolean> = {
+    // Source is only finished once Review is reachable, so a picked but
+    // unanalyzed source never shows a tick beside a locked Review step.
+    source: stepReady.review,
+    analyze: Boolean(analysis),
+    review: Object.keys(verdicts).length > 0,
+    render: Boolean(selectedClip && renderedClips[selectedClip.id]),
+    publish: false,
+  }
+
+  // The Analyze step shows the job itself. Elsewhere in the flow a job bar
+  // shows only for a live or failed run; the full workspace keeps it always.
+  const jobLive = job?.status === 'running' || job?.status === 'queued'
+  const showJobBar =
+    Boolean(job) &&
+    !(layout.flowMode && (layout.flowStep === 'analyze' || (!jobLive && job?.status !== 'error')))
 
   const rejectingClip = clips.find((clip) => clip.id === rejecting) ?? null
 
@@ -1572,6 +1810,72 @@ export default function App() {
       onOpenMonitor={() => setLayout((current) => ({ ...current, centreTab: 'monitor' }))}
       themeId={theme.activeTheme.id}
     />
+  )
+
+  const reelNode = (
+    <Reel
+      clips={visibleClips}
+      counts={counts}
+      sourceId={selectedSourceId}
+      mediaSrc={mediaSrc ?? ''}
+      selectedId={selectedClip?.id ?? null}
+      verdicts={verdicts}
+      filter={layout.clipFilter}
+      sort={layout.clipSort}
+      view={layout.flowMode ? 'list' : layout.clipView}
+      showViewToggle={!layout.flowMode}
+      query={layout.clipQuery ?? ''}
+      hasSource={Boolean(selectedSourceId)}
+      analysis={analysis}
+      busy={labeling}
+      onTour={() => tour.start(true)}
+      onFilter={(filter) => setLayout((current) => ({ ...current, clipFilter: filter }))}
+      onSort={(sort) => setLayout((current) => ({ ...current, clipSort: sort }))}
+      onView={(view) => setLayout((current) => ({ ...current, clipView: view }))}
+      onQuery={(query) => setLayout((current) => ({ ...current, clipQuery: query }))}
+      onSelect={selectClip}
+      onOpen={openClip}
+      onVerdict={(clipId, verdict) => void handleVerdict(clipId, verdict)}
+      onMenu={openClipMenu}
+      onBulk={(action, clipIds) => void handleBulk(action, clipIds)}
+      onAnalyze={() => void runAnalyze(Boolean(analysis))}
+      onImport={() => focusField('ingest')}
+    />
+  )
+
+  const monitorNode = (
+    <Monitor
+      ref={monitorRef}
+      clip={selectedClip}
+      mediaSrc={mediaSrc}
+      sourceName={selectedSource?.name ?? 'No source'}
+      sourceDuration={duration}
+      fps={fps}
+      captions={captions}
+      captionsLoading={captionsLoading}
+      seekRequest={seekRequest}
+      overlay={layout.monitorOverlay}
+      loop={layout.monitorLoop}
+      guides={layout.monitorGuides}
+      verdict={selectedClip ? verdicts[selectedClip.id] : undefined}
+      onOverlay={(overlay) => setLayout((current) => ({ ...current, monitorOverlay: overlay }))}
+      onLoop={(loop) => setLayout((current) => ({ ...current, monitorLoop: loop }))}
+      onGuides={(guides) => setLayout((current) => ({ ...current, monitorGuides: guides }))}
+      onTime={setPlayhead}
+      onVerdict={(verdict) => {
+        if (selectedClip) void handleVerdict(selectedClip.id, verdict)
+      }}
+      onOpenOutput={() => setLayout((current) => ({ ...current, rightOpen: true, inspectorTab: 'output' }))}
+      onNotify={pushToast}
+    />
+  )
+
+  // The monitor above the timeline, used by Review and the Clips monitor tab.
+  const stageNode = (
+    <div className="centre-split">
+      {monitorNode}
+      <div className="timeline-slot">{timelineNode}</div>
+    </div>
   )
 
   const statusLabel = ingesting
@@ -1628,8 +1932,99 @@ export default function App() {
     onSeek: seekClip,
     onHookSaved: handleHookSaved,
     onClipUpdated: handleClipUpdated,
+    onCaptions: (next: import('./types').Captions) => setCaptions(next),
     onNotify: pushToast,
   }
+
+  // Grid columns for a centre pane plus, when docked, the resize grip and the
+  // inspector.
+  const railWidth = compact ? 272 : 320
+  const paneColumns = `minmax(0, 1fr)${showRightDocked ? ` 5px ${layout.rightWidth}px` : ''}`
+
+  // Review: rail, stage, inspector. Render: rail, stage, render pane (the stage
+  // is dropped at compact widths). Publish: rail, publish pane.
+  const reviewColumns = `${railWidth}px ${paneColumns}`
+  const renderColumns = compact
+    ? `${railWidth}px minmax(0, 1fr)`
+    : `${railWidth}px minmax(0, 1fr) 380px`
+  const publishColumns = `${railWidth}px minmax(0, 1fr)`
+
+  // The inspector column is shared by the Clips area and the Review workspace:
+  // the resize grip when docked, and the inspector slot itself.
+  const inspectorColumn = (
+    <>
+      {showRightDocked ? (
+        <Resizer
+          side="right"
+          value={layout.rightWidth}
+          min={340}
+          max={560}
+          onChange={(value) => setLayout((current) => ({ ...current, rightWidth: value }))}
+          onReset={() => setLayout((current) => ({ ...current, rightWidth: 400 }))}
+          label="Resize inspector"
+          controls="inspector"
+        />
+      ) : null}
+
+      {!compact ? (
+        <div
+          className="inspector-slot"
+          data-floating={layout.inspectorFloating ? 'true' : undefined}
+          hidden={!layout.rightOpen && !reviewWorkspace}
+        >
+          <InspectorFrame
+            floating={layout.inspectorFloating}
+            rect={layout.floatRect}
+            onRect={(rect) => setLayout((current) => ({ ...current, floatRect: rect }))}
+            onDock={() => setLayout((current) => ({ ...current, inspectorFloating: false }))}
+          >
+            <Inspector
+              {...inspectorProps}
+              onFloat={
+                layout.inspectorFloating
+                  ? undefined
+                  : () => setLayout((current) => ({ ...current, inspectorFloating: true }))
+              }
+            />
+          </InspectorFrame>
+        </div>
+      ) : null}
+    </>
+  )
+
+  // Compact widths open the inspector as a drawer; both headers share this.
+  const inspectorToggle = compact ? (
+    <IconButton
+      icon="panel-right"
+      size="sm"
+      label="Inspector"
+      active={layout.rightOpen}
+      onClick={() => setLayout((current) => ({ ...current, rightOpen: !current.rightOpen }))}
+    />
+  ) : null
+
+  // Render step pane: preset, framing, progress and the finished file. Finished
+  // renders are kept for the Publish step.
+  const renderPane = selectedClip && selectedSourceId ? (
+    <div className="render-pane-scroll" data-tour="render">
+      <RenderPanel
+        sourceId={selectedSourceId}
+        clipId={selectedClip.id}
+        rank={selectedClip.rank}
+        request={renderRequest}
+        onNotify={pushToast}
+        onRendered={(result) => {
+          if (!result) return
+          setRenderedClips((current) => ({ ...current, [selectedClip.id]: result }))
+        }}
+        onOpenEditor={openInEditor}
+      />
+    </div>
+  ) : (
+    <div className="render-pane-scroll">
+      <p className="panel-note">Pick a clip in the list to render it.</p>
+    </div>
+  )
 
   if (engine !== 'online') {
     const failed = engine === 'offline'
@@ -1684,23 +2079,48 @@ export default function App() {
         onRun={onRunCommand}
         onOpenPalette={() => setPaletteOpen(true)}
         onOpenShortcuts={() => setShortcutsOpen(true)}
+        modeToggle={{
+          label: layout.flowMode ? 'Full workspace' : 'Guided flow',
+          title: layout.flowMode
+            ? 'Show the full Library, Clips and Publish workspace'
+            : 'Return to the five-step guided flow',
+          onClick: () =>
+            setLayout((current) =>
+              current.flowMode
+                ? { ...current, flowMode: false, area: areaForStep(current.flowStep) }
+                : { ...current, flowMode: true, flowStep: stepForArea(current.area) },
+            ),
+        }}
       />
 
-      <div className="app-main">
-        <Rail
-          area={layout.area}
-          onChange={goArea}
-          actions={[
-            { id: 'computer', label: 'This computer', icon: 'sliders', onSelect: () => void openSetup() },
-            { id: 'themes', label: 'Theme studio', icon: 'palette', onSelect: () => setThemesOpen(true) },
-            { id: 'shortcuts', label: 'Keyboard shortcuts', icon: 'keyboard', onSelect: () => setShortcutsOpen(true) },
-            { id: 'about', label: 'About Clip Factory', icon: 'info', onSelect: () => setAboutOpen(true) },
-          ]}
-        />
+      <div className="app-main" data-mode={layout.flowMode ? 'flow' : 'advanced'}>
+        {layout.flowMode ? (
+          <FlowBar
+            step={layout.flowStep}
+            ready={stepReady}
+            done={stepDone}
+            onStep={goStep}
+            sources={sources}
+            selectedId={selectedSourceId}
+            onSelectSource={(source) => void selectSource(source.id)}
+            onOpenLibrary={() => goStep('source')}
+          />
+        ) : (
+          <Rail
+            area={layout.area}
+            onChange={goArea}
+            actions={[
+              { id: 'computer', label: 'This computer', icon: 'sliders', onSelect: () => void openSetup() },
+              { id: 'themes', label: 'Theme studio', icon: 'palette', onSelect: () => setThemesOpen(true) },
+              { id: 'shortcuts', label: 'Keyboard shortcuts', icon: 'keyboard', onSelect: () => setShortcutsOpen(true) },
+              { id: 'about', label: 'About Clip Factory', icon: 'info', onSelect: () => setAboutOpen(true) },
+            ]}
+          />
+        )}
 
         <div className="stage">
 
-      {job ? (
+      {job && showJobBar ? (
         <div className="jobbar" data-status={job.status} role="status" aria-live="polite">
           <div className="job-phases">
             {shownPhases.map((phase) => (
@@ -1715,7 +2135,7 @@ export default function App() {
           </span>
           <span className="job-pct num">{Math.round(job.pct * 100)}%</span>
           {jobClock ? <span className="job-time num">{jobClock}</span> : null}
-          {!workOpen ? (
+          {!workOpen && !layout.flowMode ? (
             <button type="button" className="btn sm ghost job-details" onClick={() => setWorkOpen(true)}>
               Details
             </button>
@@ -1737,7 +2157,7 @@ export default function App() {
         </div>
       ) : null}
 
-      {job && workOpen ? (
+      {job && workOpen && !layout.flowMode ? (
         <WorkScreen
           job={job}
           phases={shownPhases}
@@ -1777,7 +2197,23 @@ export default function App() {
         </div>
       ) : null}
 
-        {layout.area === 'library' ? (
+        {layout.flowMode && layout.flowStep === 'analyze' ? (
+          <FlowAnalyze
+            source={selectedSource}
+            analysis={analysis}
+            job={job && job.kind === 'analyze' ? job : null}
+            phases={PHASES}
+            phaseStates={phases}
+            estimate={estimate}
+            onAnalyze={() => void runAnalyze(Boolean(analysis))}
+            onCancel={() => void cancelJob()}
+            onReview={() => goStep('review')}
+            onPickSource={() => goStep('source')}
+            onOpenSetup={() => void openSetup()}
+          />
+        ) : (
+          <>
+        {activeArea === 'library' ? (
           <LibraryArea
             sources={sources}
             selectedId={selectedSourceId}
@@ -1803,7 +2239,62 @@ export default function App() {
           />
         ) : null}
 
-        {layout.area === 'clips' ? (
+        {reviewWorkspace ? (
+          <FlowReview
+            source={selectedSource}
+            clipCount={clips.length}
+            busy={labeling}
+            onFetchChat={
+              selectedSourceId && chat?.twitch_vod && !chat.available ? () => void fetchChat() : undefined
+            }
+            onAnalyze={() => void runAnalyze(Boolean(analysis))}
+            inspectorToggle={inspectorToggle}
+            columns={reviewColumns}
+            reel={reelNode}
+            stage={stageNode}
+            inspector={inspectorColumn}
+          />
+        ) : null}
+
+        {renderWorkspace ? (
+          <FlowRender
+            source={selectedSource}
+            clipCount={clips.length}
+            columns={renderColumns}
+            reel={reelNode}
+            stage={compact ? undefined : stageNode}
+            pane={renderPane}
+          />
+        ) : null}
+
+        {publishWorkspace ? (
+          <FlowPublish
+            source={selectedSource}
+            sourceId={selectedSourceId ?? ''}
+            clips={clips}
+            selectedClip={selectedClip}
+            renderedClips={renderedClips}
+            onSelectClip={selectClip}
+            onGoRender={() => goStep('render')}
+            onNotify={pushToast}
+            onOpenEditor={openInEditor}
+            onOpenWorkspacePublish={() => goArea('publish')}
+            columns={publishColumns}
+          />
+        ) : null}
+
+        {!layout.flowMode && activeArea === 'editor' ? (
+          <Suspense fallback={<div className="panel-loading">Opening the editor…</div>}>
+            <EditorArea
+              renderedClips={renderedClips}
+              clips={clips}
+              selectedClipId={selectedClipId}
+              onNotify={pushToast}
+            />
+          </Suspense>
+        ) : null}
+
+        {!layout.flowMode && activeArea === 'clips' ? (
           <section className="area area-clips" aria-label="Clips">
             <header className="area-head clips-head">
               <span className="area-eyebrow">Clips</span>
@@ -1814,13 +2305,7 @@ export default function App() {
                 onOpenLibrary={() => goArea('library')}
               />
               {selectedSource ? (
-                <span className="clips-head-meta num">
-                  {formatTime(selectedSource.duration)}
-                  <span aria-hidden="true"> · </span>
-                  {selectedSource.width}×{selectedSource.height}
-                  <span aria-hidden="true"> · </span>
-                  {selectedSource.fps ? `${selectedSource.fps.toFixed(2)} fps` : 'fps —'}
-                </span>
+                <SourceMeta source={selectedSource} className="clips-head-meta" />
               ) : (
                 <span className="clips-head-meta">Nothing loaded</span>
               )}
@@ -1852,124 +2337,21 @@ export default function App() {
                     { value: 'timeline', label: 'Timeline' },
                   ]}
                 />
-                {compact ? (
-                  <IconButton
-                    icon="panel-right"
-                    size="sm"
-                    label="Inspector"
-                    active={layout.rightOpen}
-                    onClick={() => setLayout((current) => ({ ...current, rightOpen: !current.rightOpen }))}
-                  />
-                ) : null}
+                {inspectorToggle}
               </div>
             </header>
 
-            <div
-              className="clips-body"
-              style={{
-                gridTemplateColumns: showRightDocked
-                  ? `minmax(0, 1fr) 5px ${layout.rightWidth}px`
-                  : 'minmax(0, 1fr)',
-              }}
-            >
+            <div className="clips-body" style={{ gridTemplateColumns: paneColumns }}>
               <main className="area-centre" aria-label="Clip workspace">
-            {layout.centreTab === 'reel' ? (
-              <Reel
-                clips={visibleClips}
-                counts={counts}
-                sourceId={selectedSourceId}
-                mediaSrc={mediaSrc ?? ''}
-                selectedId={selectedClip?.id ?? null}
-                verdicts={verdicts}
-                filter={layout.clipFilter}
-                sort={layout.clipSort}
-                view={layout.clipView}
-                query={layout.clipQuery ?? ''}
-                hasSource={Boolean(selectedSourceId)}
-                analysis={analysis}
-                busy={labeling}
-                onTour={() => tour.start(true)}
-                onFilter={(filter) => setLayout((current) => ({ ...current, clipFilter: filter }))}
-                onSort={(sort) => setLayout((current) => ({ ...current, clipSort: sort }))}
-                onView={(view) => setLayout((current) => ({ ...current, clipView: view }))}
-                onQuery={(query) => setLayout((current) => ({ ...current, clipQuery: query }))}
-                onSelect={selectClip}
-                onOpen={openClip}
-                onVerdict={(clipId, verdict) => void handleVerdict(clipId, verdict)}
-                onMenu={openClipMenu}
-                onAnalyze={() => void runAnalyze(Boolean(analysis))}
-                onImport={() => focusField('ingest')}
-              />
-            ) : layout.centreTab === 'monitor' ? (
-              <div className="centre-split">
-                <Monitor
-                  ref={monitorRef}
-                clip={selectedClip}
-                mediaSrc={mediaSrc}
-                sourceName={selectedSource?.name ?? 'No source'}
-                sourceDuration={duration}
-                fps={fps}
-                captions={captions}
-                captionsLoading={captionsLoading}
-                seekRequest={seekRequest}
-                overlay={layout.monitorOverlay}
-                loop={layout.monitorLoop}
-                guides={layout.monitorGuides}
-                verdict={selectedClip ? verdicts[selectedClip.id] : undefined}
-                onOverlay={(overlay) => setLayout((current) => ({ ...current, monitorOverlay: overlay }))}
-                onLoop={(loop) => setLayout((current) => ({ ...current, monitorLoop: loop }))}
-                onGuides={(guides) => setLayout((current) => ({ ...current, monitorGuides: guides }))}
-                onTime={setPlayhead}
-                onVerdict={(verdict) => {
-                  if (selectedClip) void handleVerdict(selectedClip.id, verdict)
-                }}
-                onOpenOutput={() => setLayout((current) => ({ ...current, rightOpen: true, inspectorTab: 'output' }))}
-                  onNotify={pushToast}
-                />
-                <div className="timeline-slot">{timelineNode}</div>
-              </div>
-            ) : (
-              timelineNode
-            )}
+                {layout.centreTab === 'reel' ? reelNode : layout.centreTab === 'monitor' ? stageNode : timelineNode}
               </main>
-
-        {showRightDocked ? (
-          <Resizer
-            side="right"
-            value={layout.rightWidth}
-            min={340}
-            max={560}
-            onChange={(value) => setLayout((current) => ({ ...current, rightWidth: value }))}
-            onReset={() => setLayout((current) => ({ ...current, rightWidth: 400 }))}
-            label="Resize inspector"
-            controls="inspector"
-          />
-        ) : null}
-
-        {!compact ? (
-          <div className="inspector-slot" data-floating={layout.inspectorFloating ? 'true' : undefined} hidden={!layout.rightOpen}>
-            <InspectorFrame
-              floating={layout.inspectorFloating}
-              rect={layout.floatRect}
-              onRect={(rect) => setLayout((current) => ({ ...current, floatRect: rect }))}
-              onDock={() => setLayout((current) => ({ ...current, inspectorFloating: false }))}
-            >
-              <Inspector
-                {...inspectorProps}
-                onFloat={
-                  layout.inspectorFloating
-                    ? undefined
-                    : () => setLayout((current) => ({ ...current, inspectorFloating: true }))
-                }
-              />
-            </InspectorFrame>
-          </div>
-        ) : null}
+              {inspectorColumn}
             </div>
           </section>
         ) : null}
 
-        {layout.area === 'publish' ? (
+
+        {!layout.flowMode && activeArea === 'publish' ? (
           <PublishArea
             analysis={analysis}
             learn={learn}
@@ -1977,6 +2359,12 @@ export default function App() {
             onNotify={pushToast}
             onOpenClips={() => goArea('clips')}
           />
+        ) : null}
+          </>
+        )}
+
+        {layout.flowMode ? (
+          <FlowFooter step={layout.flowStep} ready={stepReady} onStep={goStep} />
         ) : null}
         </div>
       </div>

@@ -1,0 +1,108 @@
+/* ============================================================================
+   Clip Factory — design tokens
+   The one token layer. Colours are fallbacks for the default Dark Pro theme;
+   the theme engine overwrites them on :root at runtime. Everything else is the
+   single type, space, radius, motion and layer scale used by the whole app.
+   ========================================================================== */
+
+:root {
+  color-scheme: dark;
+
+  /* --- theme fallbacks: Dark Pro ---------------------------------------- */
+  --bg: #0c0e11;
+  --panel: #14171c;
+  --panel-2: #22252a;
+  --panel-3: #101317;
+  --raised: #1f2124;
+  --raised-2: #2e3032;
+  --field: #1c1f24;
+  --menu: #1a1d22;
+  --paper: #272a2e;
+  --paper-2: #292c30;
+  --wash: #3c3226;
+  --wash-strong: #51402b;
+
+  --line: rgba(233, 236, 241, 0.13);
+  --line-strong: rgba(233, 236, 241, 0.21);
+  --line-bright: rgba(233, 236, 241, 0.34);
+
+  --ink: #e9ecf1;
+  --ink-2: #bdc0c4;
+  --ink-3: #a2a5a9;
+
+  --accent: #ffb454;
+  --accent-hi: #ffc06f;
+  --accent-soft: rgba(255, 180, 84, 0.16);
+  --accent-line: rgba(255, 180, 84, 0.42);
+  --on-accent: #141711;
+
+  --ok: #5fd08a;
+  --ok-soft: rgba(95, 208, 138, 0.16);
+  --ok-line: rgba(95, 208, 138, 0.42);
+  --warn: #e9b44c;
+  --warn-soft: rgba(233, 180, 76, 0.18);
+  --warn-line: rgba(233, 180, 76, 0.44);
+  --danger: #ff6b6b;
+  --danger-soft: rgba(255, 107, 107, 0.16);
+  --danger-line: rgba(255, 107, 107, 0.42);
+
+  --stage: #050608;
+  --stage-2: #131416;
+  --stage-3: #040406;
+  --stage-ink: #f2f3f6;
+  --on-stage: #f2f3f6;
+  --stage-line: rgba(242, 243, 246, 0.15);
+  --stage-accent: #fbc888;
+  --stage-ok: #92dcb0;
+  --stage-danger: #fb9797;
+
+  --scroll: #414347;
+  --scroll-hover: #606266;
+  --shadow: rgba(0, 0, 0, 0.65);
+
+  --toast-bg: #040406;
+  --toast-ink: #f2f3f6;
+  --toast-accent: #fbc888;
+  --toast-ok: #92dcb0;
+  --toast-danger: #fb9797;
+
+  --r: 4px;
+
+  /* --- typesetting ------------------------------------------------------ */
+  --font-ui: 'Familjen Grotesk', 'Segoe UI', system-ui, sans-serif;
+  --font-display: 'Instrument Serif', Georgia, serif;
+  --font-mono: 'DM Mono', 'Cascadia Mono', ui-monospace, monospace;
+
+  --u-fs-mono: 10.5px;
+  --u-fs-label: 10px;
+  --u-fs-small: 11.5px;
+  --u-fs-body: 13px;
+  --u-fs-title: 14px;
+
+  /* --- geometry --------------------------------------------------------- */
+  --u-r-xs: 3px;
+  --u-r-sm: 5px;
+  --u-r: 7px;
+  --u-r-lg: 10px;
+
+  --u-h-control: 28px;
+  --u-h-control-sm: 24px;
+  --u-h-bar: 36px;
+  --u-h-status: 28px;
+
+  --menubar-h: var(--u-h-bar);
+  --status-h: var(--u-h-status);
+
+  /* --- motion, focus, depth --------------------------------------------- */
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --u-motion: 130ms cubic-bezier(0.2, 0, 0, 1);
+  --transition-fast: 150ms var(--ease);
+
+  --u-focus: 0 0 0 2px var(--panel), 0 0 0 4px var(--accent);
+  --u-ring: inset 0 0 0 1px color-mix(in srgb, var(--ink) 9%, transparent);
+  --u-shadow-sm: 0 1px 2px color-mix(in srgb, var(--shadow) 18%, transparent);
+  --u-shadow: 0 8px 24px color-mix(in srgb, var(--shadow) 22%, transparent),
+    0 1px 2px color-mix(in srgb, var(--shadow) 16%, transparent);
+  --u-shadow-lg: 0 24px 60px color-mix(in srgb, var(--shadow) 32%, transparent),
+    0 2px 6px color-mix(in srgb, var(--shadow) 18%, transparent);
+}

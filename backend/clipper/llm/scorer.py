@@ -122,7 +122,7 @@ class HeuristicScorer:
 class LlamaServerScorer:
     name = "llama-server"
 
-    def __init__(self, base_url: str, timeout: float = 120.0, max_tokens: int = 96) -> None:
+    def __init__(self, base_url: str, timeout: float = 120.0, max_tokens: int = 256) -> None:
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.max_tokens = max_tokens

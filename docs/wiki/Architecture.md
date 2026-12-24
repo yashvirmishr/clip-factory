@@ -25,11 +25,11 @@ Browser (localhost:5173)        Electron shell
 
 `python -m clipper` starts Uvicorn. It binds `127.0.0.1:8756` by default. `web/dist` is mounted at `/`; in development the browser loads Vite on port 5173 and proxies `/api` to the same API.
 
-The API creates a `JobManager` with two lanes. Every compute-heavy task - analysis, chat scoring, model activation or render - goes through one **compute** worker. Network-shaped work - URL downloads, publish uploads and external-program installs - goes through one **io** worker, so a long import cannot block a render (or the other way round). Jobs expose `queued`, `running`, `done` or `error`, a lane, per-stage timings, a stage label and a 0-1 progress value. Job state is in memory; a restart loses a queued or running job, not completed analyses.
+The API creates a `JobManager` with two lanes. Every compute-heavy task - analysis, chat scoring, model activation or render - goes through one **compute** worker. Network-shaped work - URL downloads, publish uploads and external-program installs - goes through one **io** worker, so a long import cannot block a render (or the other way round). Jobs expose `queued`, `running`, `done` or `error`, a lane, per-stage timings, a stage label and a 0-1 progress value. Job state is persisted in the `jobs` table (including a payload for resumable kinds); a restart resumes `analyze` and `render` jobs from their checkpoints under the same id, and marks other in-flight jobs interrupted.
 
 One *compute* worker is a deliberate constraint. The pipeline and ffmpeg are already CPU- and memory-heavy on a laptop; two renders or a render beside a transcription would make timings and failures unpredictable. The second lane exists only because a download or upload spends its time waiting on the network, not on the CPU. The UI reports which lane a job is on.
 
-External programs need a home before any of that can run: `tools.py` pins one build of ffmpeg and whisper.cpp, verifies its SHA-256 and unpacks only the executables into `<data>/bin`, which `PATH` searches first. ffmpeg is GPLv3 and whisper.cpp is MIT, so neither is redistributed inside the installer.
+External programs need a home before any of that can run: `tools.py` pins one build of ffmpeg, whisper.cpp and llama-server, verifies its SHA-256 and unpacks only the executables into `<data>/bin`, which `PATH` searches first. ffmpeg is GPLv3, whisper.cpp and llama-server are MIT, so none is redistributed inside the installer. `runner.py` starts and stops the managed `llama-server` with an installed scoring model.
 
 Two small background threads run beside that worker, because they wait rather than compute: the publish scheduler, which picks up due uploads after a backoff, and the weekly learning daemon, which syncs accounts and retrains when seven days have passed. Neither runs ffmpeg or competes for the analysis worker, and both can be turned off for development (see [Development](Development.md#environment-variables)).
 
@@ -93,6 +93,10 @@ The render cache is content-addressed by clip, preset, resolved framing and a di
 
 Media is referenced by absolute path. The exporters do not copy source files. Baking is the exception in the other direction: it renders every ranked clip into one folder and reuses the render cache, so it does not render a second time.
 
+## In-app editor (FilmCraft)
+
+`editor.py` downloads, verifies and unpacks the pinned FilmCraft Web release into `<data>/filmcraft-web`, and serves it from `/editor/`. `storage.py` and `support.py` handle disk-use reporting and support bundles; `security.py` covers path validation for reveal and file serving. FilmCraft projects are stored as files under `<data>/filmcraft-projects` and are exposed through `/api/editor/projects` for list, save, open, rename and delete.
+
 ## Learning
 
 There are two learners, and they answer different questions.
@@ -144,6 +148,7 @@ The Timeline draws to a canvas and reads its colours from the compiled theme tok
 | `personal_models` | Trained performance models, metrics JSON and the active flag |
 | `policy_versions` | Ranking policy versions, recorded on every publish and decision |
 | `state` | Small key/value application state, including the weekly run time |
+| `jobs` | Durable job history: id, kind, status, stage, progress, lane, timings, facts and the persisted payload that lets `analyze` and `render` jobs resume after a restart |
 
 SQLite is the index, not the media store. Source media stays where it is; downloaded URL sources land in `media/`; analysis sidecars and renders live in their own directories. The database path is `<data>/clipper.sqlite3`.
 

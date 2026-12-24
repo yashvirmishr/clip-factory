@@ -29,7 +29,7 @@ IO = "io"
 # Downloads, uploads and tool installs are network/disk shaped and
 # memory-light, so they get their own lane. Everything else (and any unknown
 # kind) stays serialised.
-_IO_KINDS = frozenset({"download", "publish", "proxy", "tool"})
+_IO_KINDS = frozenset({"download", "publish", "proxy", "tool", "editor"})
 
 
 def lane_for(kind: str) -> str:
@@ -57,11 +57,20 @@ class Job:
     timings: dict[str, float] = field(default_factory=dict)
     stage_started: float = 0.0
     facts: list[str] = field(default_factory=list)
+    # Arguments needed to rebuild a resumable task after a restart. Persisted
+    # with the job row but kept out of the public payload.
+    payload: dict = field(default_factory=dict)
+
+    def to_record(self) -> dict:
+        record = self.to_dict()
+        record["payload"] = dict(self.payload)
+        return record
 
     def to_dict(self) -> dict:
         payload = asdict(self)
         payload.pop("result", None)
         payload.pop("stage_started", None)
+        payload.pop("payload", None)
         # Wall clock, not time-since-last-progress. Transcription of a long
         # video reports once per 12-minute chunk, so deriving this from
         # updated_at froze the counter at "6s elapsed" for ten minutes.
@@ -84,6 +93,25 @@ class JobManager:
         self._workers: dict[str, threading.Thread] = {}
         self._lock = threading.Lock()
         self._counter = 0
+        # Optional sink that records each job so a restart keeps the history.
+        self._persister: Callable[[dict], None] | None = None
+        self._last_persist: dict[str, float] = {}
+
+    def set_persister(self, sink: Callable[[dict], None] | None) -> None:
+        self._persister = sink
+
+    def _persist(self, job: Job, force: bool = False) -> None:
+        sink = self._persister
+        if sink is None:
+            return
+        now = time.time()
+        if not force and now - self._last_persist.get(job.id, 0.0) < 1.0:
+            return
+        self._last_persist[job.id] = now
+        try:
+            sink(job.to_record())
+        except Exception:  # noqa: BLE001 - a lost history row must not stop a job
+            logger.warning("could not save job %s to history", job.id, exc_info=True)
 
     def _ensure_worker(self, lane: str) -> None:
         worker = self._workers.get(lane)
@@ -114,6 +142,7 @@ class JobManager:
                 job.status = "running"
                 job.stage_started = time.time()
                 job.updated_at = job.stage_started
+                self._persist(job, force=True)
                 logger.info("job %s (%s) started on the %s lane", job_id, job.kind, lane)
 
             def progress(
@@ -141,6 +170,7 @@ class JobManager:
                     if facts:
                         current.facts = list(facts)
                     current.updated_at = now
+                    self._persist(current)
 
             try:
                 result = task(progress)
@@ -152,6 +182,7 @@ class JobManager:
                     job.pct = 1.0
                     job.result = result
                     job.updated_at = time.time()
+                    self._persist(job, force=True)
                     logger.info(
                         "job %s (%s) finished in %.1fs %s",
                         job_id,
@@ -167,6 +198,7 @@ class JobManager:
                     job.status = "cancelled"
                     job.detail = "Cancelled"
                     job.updated_at = time.time()
+                    self._persist(job, force=True)
                     logger.info("job %s (%s) cancelled", job_id, job.kind)
             except Exception as exc:  # noqa: BLE001 - surfaced to the UI verbatim
                 with self._lock:
@@ -177,8 +209,10 @@ class JobManager:
                     job.error = f"{type(exc).__name__}: {exc}"
                     job.detail = traceback.format_exc(limit=3)[-400:]
                     job.updated_at = time.time()
+                    self._persist(job, force=True)
                     logger.exception("job %s (%s) failed", job_id, job.kind)
             finally:
+                self._last_persist.pop(job_id, None)
                 work.task_done()
 
     @staticmethod
@@ -187,15 +221,44 @@ class JobManager:
             return ""
         return " ".join(f"{name}={seconds:.1f}s" for name, seconds in timings.items())
 
-    def submit(self, kind: str, task: Task) -> Job:
+    def submit(
+        self,
+        kind: str,
+        task: Task,
+        *,
+        job_id: str | None = None,
+        payload: dict | None = None,
+        created_at: float | None = None,
+        facts: list[str] | None = None,
+    ) -> Job:
+        """Queue a job, optionally reviving an interrupted one under its old id."""
         lane = lane_for(kind)
         self._ensure_worker(lane)
         with self._lock:
-            self._counter += 1
-            job_id = f"{int(time.time() * 1000)}-{self._counter}"
-            job = Job(id=job_id, kind=kind, lane=lane)
+            if job_id is None:
+                self._counter += 1
+                job_id = f"{int(time.time() * 1000)}-{self._counter}"
+            existing = self._jobs.get(job_id)
+            if existing is not None:
+                # A second startup pass must not queue the same row twice.
+                return existing
+            job = Job(
+                id=job_id,
+                kind=kind,
+                lane=lane,
+                payload=dict(payload or {}),
+                created_at=float(created_at or time.time()),
+                facts=list(facts or []),
+            )
             self._jobs[job_id] = job
-        logger.info("job %s (%s) queued on the %s lane", job_id, kind, lane)
+            self._persist(job, force=True)
+        logger.info(
+            "job %s (%s) %s on the %s lane",
+            job_id,
+            kind,
+            "resumed" if created_at else "queued",
+            lane,
+        )
         self._queues[lane].put((job_id, task))
         return job
 
@@ -221,6 +284,7 @@ class JobManager:
                 job.detail = "Cancelled before it started"
             else:
                 job.detail = "Cancelling..."
+            self._persist(job, force=True)
             logger.info("job %s (%s) cancel requested", job_id, job.kind)
             return job
 

@@ -5,6 +5,7 @@ import { Icon } from '../workspace/Icon'
 import { Tabs } from '../workspace/Tabs'
 import { usePlayhead } from '../workspace/playhead'
 import { Spinner } from '../workspace/ui'
+import { CaptionWords } from './CaptionWords'
 import { GateWarnings, ScoreBars, TruthList } from './bits'
 import type { RenderedClip } from './PublishPanel'
 import { RenderPanel, type RenderRequest } from './RenderPanel'
@@ -46,6 +47,7 @@ interface InspectorProps {
   onSeek: (seconds: number) => void
   onHookSaved: (clipId: string, hook: string) => void
   onClipUpdated: (clip: Clip) => void
+  onCaptions?: (captions: Captions) => void
   onNotify: (kind: 'ok' | 'error' | 'info', message: string) => void
   onFloat?: () => void
 }
@@ -66,6 +68,7 @@ export const Inspector = memo(function Inspector({
   onSeek,
   onHookSaved,
   onClipUpdated,
+  onCaptions,
   onNotify,
   onFloat,
 }: InspectorProps) {
@@ -170,7 +173,6 @@ export const Inspector = memo(function Inspector({
 
       <Tabs
         idPrefix="inspector"
-        variant="panel"
         ariaLabel="Inspector sections"
         value={tab}
         onChange={(id) => onTab(id as InspectorTab)}
@@ -369,6 +371,16 @@ export const Inspector = memo(function Inspector({
                 onNotify={onNotify}
               />
             </Suspense>
+            {captions ? (
+              <CaptionWords
+                sourceId={sourceId}
+                clipId={clip.id}
+                pages={captions.pages}
+                edited={captions.edited}
+                onSaved={(next) => onCaptions?.(next)}
+                onNotify={onNotify}
+              />
+            ) : null}
             <div className="caption-stats">
               <div>
                 <span className="label">Pages</span>

@@ -17,7 +17,7 @@ from datetime import UTC
 from pathlib import Path
 
 import numpy as np
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
@@ -35,6 +35,7 @@ from . import (
     personal,
     policy,
     secrets,
+    security,
     service,
     session,
     weekly,
@@ -63,6 +64,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+# Added after CORS so it runs first: Host/Origin checks on /api and a tight
+# Content-Security-Policy on the FilmCraft editor documents under /editor.
+app.add_middleware(security.LocalGuard)
 
 _probe_cache: dict = {}
 _STARTED_AT = time.time()
@@ -165,6 +169,10 @@ class OnboardingRequest(BaseModel):
     seen: bool = True
 
 
+class CleanRequest(BaseModel):
+    targets: list[str] = Field(default_factory=list)
+
+
 class ConnectStartRequest(BaseModel):
     client_id: str = ""
     client_secret: str = ""
@@ -194,6 +202,168 @@ class PublishCreateRequest(PublishDraftRequest):
     metadata: dict = Field(default_factory=dict)
 
 
+def _proxy_task_for(source):
+    def proxy_task(progress):
+        try:
+            return {"path": str(service.build_proxy(source, progress))}
+        except (RuntimeError, OSError):
+            return {"path": "", "skipped": True}
+
+    return proxy_task
+
+
+def _resolved_subtitle(source, requested: str | None) -> str | None:
+    """A caption track already downloaded for this source is the best transcript."""
+    if requested:
+        return requested
+    stored = service.stored_subtitles(source)
+    return stored[0]["path"] if stored else None
+
+
+def _submit_analyze_job(source, request: AnalyzeRequest, *, resume_job: dict | None = None):
+    subtitle_path = _resolved_subtitle(source, request.subtitle_path)
+    payload = {
+        "kind": "analyze",
+        "source_id": source.id,
+        "subtitle_path": subtitle_path,
+        "chat_path": request.chat_path,
+        "limit": request.limit,
+        "force": request.force,
+        "language": request.language,
+        "translate": request.translate,
+    }
+
+    def task(progress):
+        return service.analyze(
+            source,
+            subtitle_path=subtitle_path,
+            chat_path=request.chat_path,
+            limit=request.limit,
+            progress=progress,
+            force=request.force,
+            language=request.language,
+            translate=request.translate,
+        ).model_dump()
+
+    # Start the browsing copy alongside the analysis; it makes every later
+    # seek cheap and the io lane would otherwise sit idle.
+    if resume_job is None:
+        JOBS.submit("proxy", _proxy_task_for(source))
+    extra = {} if resume_job is None else {
+        "job_id": resume_job["id"],
+        "created_at": resume_job.get("created_at"),
+        "facts": resume_job.get("facts") or [],
+    }
+    return JOBS.submit("analyze", task, payload=payload, **extra)
+
+
+def _submit_render_job(source, candidate, request: RenderRequest, *, resume_job: dict | None = None):
+    from .render import render_clip as do_render
+
+    payload = {
+        "kind": "render",
+        "source_id": source.id,
+        "clip_id": candidate.id,
+        "preset": request.preset,
+        "framing": request.framing,
+        "quality": request.quality,
+        "force": request.force,
+    }
+
+    def task(progress):
+        return do_render(
+            source,
+            candidate,
+            preset_key=request.preset,
+            framing=request.framing,
+            quality=request.quality,
+            force=request.force,
+            progress=progress,
+        )
+
+    extra = {} if resume_job is None else {
+        "job_id": resume_job["id"],
+        "created_at": resume_job.get("created_at"),
+        "facts": resume_job.get("facts") or [],
+    }
+    return JOBS.submit("render", task, payload=payload, **extra)
+
+
+def _submit_bake_job(
+    source,
+    analysis,
+    request: BakeRequest,
+    approved: set[str] | None,
+):
+    from .editors.bake import bake_reel
+
+    payload = {
+        "kind": "bake",
+        "source_id": source.id,
+        "preset": request.preset,
+        "framing": request.framing,
+        "approved_only": request.approved_only,
+        "approved": sorted(approved) if approved is not None else [],
+    }
+
+    def task(progress):
+        return bake_reel(
+            source,
+            analysis,
+            preset=request.preset,
+            framing=request.framing,
+            approved_only=request.approved_only,
+            approved=approved,
+            progress=progress,
+        )
+
+    return JOBS.submit("render", task, payload=payload)
+
+
+def _resume_interrupted_jobs(rows: list[dict]) -> int:
+    """Rebuild analysis/render jobs that a stop or crash left in flight."""
+    resumed = 0
+    for row in rows:
+        job_id = str(row.get("id") or "")
+        payload = row.get("payload") or {}
+        if not job_id or not isinstance(payload, dict):
+            continue
+        kind = payload.get("kind") or row.get("kind")
+        try:
+            if kind == "analyze" and payload.get("source_id"):
+                source = db.get_source(str(payload["source_id"]))
+                if source is None:
+                    logger.warning("cannot resume analyze job %s: source is gone", job_id)
+                    continue
+                request = AnalyzeRequest(
+                    subtitle_path=payload.get("subtitle_path"),
+                    chat_path=payload.get("chat_path"),
+                    limit=int(payload.get("limit", 10)),
+                    force=bool(payload.get("force", False)),
+                    language=str(payload.get("language") or "auto"),
+                    translate=bool(payload.get("translate", False)),
+                )
+                _submit_analyze_job(source, request, resume_job=row)
+                resumed += 1
+            elif kind == "render" and payload.get("source_id") and payload.get("clip_id"):
+                source = db.get_source(str(payload["source_id"]))
+                candidate = db.find_candidate(str(payload["source_id"]), str(payload["clip_id"]))
+                if source is None or candidate is None:
+                    logger.warning("cannot resume render job %s: clip is gone", job_id)
+                    continue
+                request = RenderRequest(
+                    preset=str(payload.get("preset") or "hormozi"),
+                    framing=str(payload.get("framing") or "blur"),
+                    quality=str(payload.get("quality") or "standard"),
+                    force=bool(payload.get("force", False)),
+                )
+                _submit_render_job(source, candidate, request, resume_job=row)
+                resumed += 1
+        except Exception:  # noqa: BLE001 - one bad row must not stop startup
+            logger.warning("could not resume interrupted job %s", job_id, exc_info=True)
+    return resumed
+
+
 @app.on_event("startup")
 def _startup() -> None:
     logger.info(
@@ -205,6 +375,16 @@ def _startup() -> None:
     )
     db.init()
     logger.info("database ready at %s", SETTINGS.db_path())
+    JOBS.set_persister(db.save_job)
+    interrupted = db.interrupted_jobs()
+    stale = db.mark_stale_jobs()
+    resumed = _resume_interrupted_jobs(interrupted) if interrupted else 0
+    if stale:
+        logger.warning(
+            "%s job(s) were interrupted by the last shutdown; %s resumed from checkpoint",
+            stale,
+            resumed,
+        )
 
     # Probing hardware encoders can take ~25 s on a machine with a broken NVENC
     # install. Doing it here, off the request path, keeps that out of the first
@@ -237,6 +417,13 @@ def _startup() -> None:
     if os.environ.get("CLIPPER_DISABLE_PUBLISH_SCHEDULER") != "1":
         threading.Thread(target=pump_publishes, name="clip-publish-scheduler", daemon=True).start()
     weekly.start()
+
+
+@app.on_event("shutdown")
+def _shutdown() -> None:
+    from . import runner
+
+    runner.stop()
 
 
 @app.get("/api/health")
@@ -566,44 +753,23 @@ def analyze_source(source_id: str, request: AnalyzeRequest) -> dict:
     source = db.get_source(source_id)
     if source is None:
         raise HTTPException(status_code=404, detail="source not found")
-
-    # Start the browsing copy alongside the analysis; it makes every later seek
-    # cheap and the io lane would otherwise sit idle.
-    def proxy_task(progress):
-        try:
-            return {"path": str(service.build_proxy(source, progress))}
-        except (RuntimeError, OSError):
-            return {"path": "", "skipped": True}
-
-    JOBS.submit("proxy", proxy_task)
-
-    # A caption track already downloaded for this source is the most accurate
-    # transcript available, so use it unless the caller asked for something else.
-    subtitle_path = request.subtitle_path
-    if not subtitle_path:
-        stored = service.stored_subtitles(source)
-        if stored:
-            subtitle_path = stored[0]["path"]
-
-    def task(progress):
-        return service.analyze(
-            source,
-            subtitle_path=subtitle_path,
-            chat_path=request.chat_path,
-            limit=request.limit,
-            progress=progress,
-            force=request.force,
-            language=request.language,
-            translate=request.translate,
-        ).model_dump()
-
-    job = JOBS.submit("analyze", task)
-    return job.to_dict()
+    return _submit_analyze_job(source, request).to_dict()
 
 
 @app.get("/api/jobs")
 def list_jobs() -> list[dict]:
-    return JOBS.list()
+    """Live jobs plus past runs from the database, newest first."""
+    live = JOBS.list(20)
+    seen = {job["id"] for job in live}
+    merged = list(live)
+    try:
+        for row in db.list_job_history(30):
+            if row["id"] not in seen:
+                merged.append(row)
+    except Exception:  # noqa: BLE001 - history is optional
+        logger.warning("could not read job history", exc_info=True)
+    merged.sort(key=lambda job: job.get("created_at", 0), reverse=True)
+    return merged[:20]
 
 
 def _job_payload(job) -> dict:
@@ -632,7 +798,10 @@ def _job_payload(job) -> dict:
 def get_job(job_id: str) -> dict:
     job = JOBS.get(job_id)
     if job is None:
-        raise HTTPException(status_code=404, detail="job not found")
+        history = db.get_job(job_id)
+        if history is None:
+            raise HTTPException(status_code=404, detail="job not found")
+        return history
     return _job_payload(job)
 
 
@@ -1523,50 +1692,22 @@ def clip_framing(source_id: str, clip_id: str) -> dict:
 
 @app.post("/api/sources/{source_id}/clips/{clip_id}/render")
 def render_clip(source_id: str, clip_id: str, request: RenderRequest) -> dict:
-    from .render import render_clip as do_render
-
     source = db.get_source(source_id)
     candidate = db.find_candidate(source_id, clip_id)
     if source is None or candidate is None:
         raise HTTPException(status_code=404, detail="clip not found")
-
-    def task(progress):
-        return do_render(
-            source,
-            candidate,
-            preset_key=request.preset,
-            framing=request.framing,
-            quality=request.quality,
-            force=request.force,
-            progress=progress,
-        )
-
-    return JOBS.submit("render", task).to_dict()
+    return _submit_render_job(source, candidate, request).to_dict()
 
 
 @app.post("/api/sources/{source_id}/export/bake")
 def bake_export(source_id: str, request: BakeRequest) -> dict:
     """Render the whole reel into one folder of finished vertical MP4s."""
-    from .editors.bake import bake_reel
-
     source = db.get_source(source_id)
     analysis = db.get_analysis(source_id)
     if source is None or analysis is None:
         raise HTTPException(status_code=404, detail="not analyzed yet")
-    approved = _approved_ids()
-
-    def task(progress):
-        return bake_reel(
-            source,
-            analysis,
-            preset=request.preset,
-            framing=request.framing,
-            approved_only=request.approved_only,
-            approved=approved,
-            progress=progress,
-        )
-
-    return JOBS.submit("render", task).to_dict()
+    approved = _approved_ids() if request.approved_only else None
+    return _submit_bake_job(source, analysis, request, approved).to_dict()
 
 
 @app.get("/api/sources/{source_id}/export/bake")
@@ -2063,6 +2204,183 @@ def cancel_publish_job(job_id: str) -> dict:
 @app.get("/api/posts")
 def list_posts(limit: int = 50) -> dict:
     return {"posts": analytics.list_posts("", limit=limit)}
+
+@app.get("/api/sources/{source_id}/renders")
+def list_source_renders(source_id: str) -> dict:
+    """Rendered files that already exist for this source, by clip id.
+
+    The Render and Publish steps read this after a reload so a finished MP4 is
+    still there instead of the app asking for it to be rendered again.
+    """
+    from .render import latest_saved_render
+
+    analysis = db.get_analysis(source_id)
+    if analysis is None:
+        return {"renders": {}}
+    renders = {
+        candidate.id: saved
+        for candidate in analysis.candidates
+        if candidate.rank and (saved := latest_saved_render(candidate))
+    }
+    return {"renders": renders}
+
+
+@app.get("/api/editor")
+def get_editor() -> dict:
+    """The optional FilmCraft editor: installed or not, version and size."""
+    from . import editor
+
+    return editor.status()
+
+
+@app.post("/api/editor/install")
+def install_editor() -> dict:
+    """Download and unpack the FilmCraft web editor. A job: about 24 MB."""
+    from . import editor
+
+    def task(progress):
+        return editor.install(progress=progress)
+
+    return JOBS.submit("editor", task).to_dict()
+
+
+@app.delete("/api/editor")
+def remove_editor() -> dict:
+    from . import editor
+
+    return editor.remove()
+
+
+@app.get("/api/editor/projects")
+def list_editor_projects() -> dict:
+    from . import editor
+
+    return {"projects": editor.list_projects()}
+
+
+@app.post("/api/editor/projects")
+async def save_editor_project(name: str, request: Request) -> dict:
+    from . import editor
+
+    data = await request.body()
+    if not data:
+        raise HTTPException(status_code=400, detail="empty project")
+    try:
+        return editor.save_project(name, data)
+    except (ValueError, OSError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.get("/api/editor/projects/{name}")
+def get_editor_project(name: str):
+    from . import editor
+
+    try:
+        path = editor.project_path(name)
+    except (ValueError, FileNotFoundError):
+        raise HTTPException(status_code=404, detail="project not found")
+    return FileResponse(path, filename=path.name)
+
+
+class EditorProjectRename(BaseModel):
+    new_name: str
+
+
+@app.patch("/api/editor/projects/{name}")
+def rename_editor_project(name: str, request: EditorProjectRename) -> dict:
+    from . import editor
+
+    try:
+        return editor.rename_project(name, request.new_name)
+    except (ValueError, FileNotFoundError, FileExistsError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.delete("/api/editor/projects/{name}")
+def delete_editor_project(name: str) -> dict:
+    from . import editor
+
+    try:
+        return editor.delete_project(name)
+    except (ValueError, FileNotFoundError) as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@app.get("/api/runner")
+def get_runner() -> dict:
+    """The app-managed scoring model runner."""
+    from . import runner
+
+    runner.refresh_state()
+    return runner.status()
+
+
+@app.post("/api/runner/start")
+def start_runner(model_id: str = "") -> dict:
+    from . import runner
+
+    try:
+        return runner.start(model_id)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.post("/api/runner/stop")
+def stop_runner() -> dict:
+    from . import runner
+
+    return runner.stop()
+
+
+@app.get("/api/storage")
+def get_storage() -> dict:
+    """What the app's data folder is using, and what can be cleared."""
+    from . import storage
+
+    return storage.summary()
+
+
+@app.post("/api/storage/clean")
+def clean_storage(request: CleanRequest) -> dict:
+    from . import storage
+
+    try:
+        return storage.cleanup(request.targets)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/updates/check")
+def check_updates() -> dict:
+    """Ask GitHub for the latest release. Read-only; the app never self-installs."""
+    from . import support
+
+    return support.check_update()
+
+
+@app.get("/api/support/bundle")
+def support_bundle():
+    """A zip with diagnostics, recent jobs and the app log for a bug report."""
+    from . import support
+
+    payload = support.build_bundle(diagnostics(), JOBS.list(20), LOG_PATH)
+    return Response(
+        content=payload,
+        media_type="application/zip",
+        headers={"Content-Disposition": 'attachment; filename="clip-factory-support.zip"'},
+    )
+
+
+# The film editor is hosted from the app's data folder so the UI stays local.
+from . import editor as _editor  # noqa: E402
+import mimetypes as _mimetypes  # noqa: E402
+
+_mimetypes.add_type("application/wasm", ".wasm")
+app.mount(
+    "/editor",
+    StaticFiles(directory=str(_editor.editor_dir()), html=True, check_dir=False),
+    name="editor",
+)
 
 # Production: the built UI is served from the same origin as the API, so the
 # desktop shell only has to load one URL. Mounted last so /api keeps priority.

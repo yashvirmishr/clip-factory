@@ -52,7 +52,7 @@ def test_status_says_when_this_platform_cannot_install(sandbox, monkeypatch):
     payload = tools.status()
     assert payload["automatic"] is False
     assert payload["bin_dir"] == str(sandbox)
-    assert {item["id"] for item in payload["tools"]} == {"ffmpeg", "whisper"}
+    assert {item["id"] for item in payload["tools"]} == {"ffmpeg", "whisper", "llama"}
 
 
 def test_status_reads_the_tools_folder(sandbox):
@@ -152,7 +152,7 @@ def test_tools_endpoint_lists_and_dispatches(client, monkeypatch):
     payload = client.get("/api/tools").json()
     assert payload["bin_dir"]
     assert isinstance(payload["automatic"], bool)
-    assert {item["id"] for item in payload["tools"]} == {"ffmpeg", "whisper"}
+    assert {item["id"] for item in payload["tools"]} == {"ffmpeg", "whisper", "llama"}
 
     assert client.post("/api/tools/unknown/install").status_code == 404
 

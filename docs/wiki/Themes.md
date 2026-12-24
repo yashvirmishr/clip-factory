@@ -4,30 +4,31 @@ Clip Factory is themed from nine colours. Everything else — hairlines, muted t
 
 ![The theme marketplace with live miniature previews](images/theme-atelier.png)
 
-Open the atelier from the round swatch at the right of the status bar, or from **View → Theme atelier**.
+Open the atelier from the round swatch at the right of the status bar, or from **View → Theme studio**.
 
 ## Marketplace and Studio
 
 The atelier has two views.
 
-**Marketplace** is your local library: six built-in themes plus any themes you have made or imported. Search by name, author, description or tag; filter to light or dark. Selecting a card shows its description and actions. Double-click a card, or choose **Use theme**, to apply it.
+**Marketplace** is your local library: seven built-in themes plus any themes you have made or imported. Search by name, author, description or tag; filter to light or dark. Selecting a card shows its description and actions. Double-click a card, or choose **Use theme**, to apply it.
 
 A card marked **In use** is already applied. **Export** downloads the theme as JSON; **Share** copies the same JSON to the clipboard and falls back to a download when the clipboard is blocked. **Remix** opens a built-in theme as a new custom theme; **Edit** opens one of yours.
 
 **Studio** is the editor. It keeps a local draft until you have made a change or chosen **Use this theme**. Opening Studio does not create a theme; the first edit saves the draft in this browser. Changes to the currently applied theme are visible immediately.
 
-## The six built-in themes
+## The seven built-in themes
 
 | Theme | Scheme | Character |
 |---|---|---|
-| **Cutting Desk** | Light | Warm contact-sheet paper, ink and ultramarine. The default. |
+| **Dark Pro** | Dark | Deep graphite, steel hairlines and a warm amber accent. The default. |
+| **Cutting Desk** | Light | Warm contact-sheet paper, ink and ultramarine. |
 | **Night Shift** | Dark | Graphite, warm white and phosphor lime for late edits. |
 | **Blueprint** | Light | Cool drafting paper and petrol ink; precise and architectural. |
 | **Risograph** | Light | Blush stock, blackberry ink and a riso-pink marker. |
 | **Field Notes** | Light | Sage paper, olive ink and a notebook grid. |
 | **Silver Halide** | Light | Neutral darkroom greys with a safelight red. |
 
-All six share the same type system: Familjen Grotesk for interface text, DM Mono for data, Instrument Serif for display. The monitor stays dark and neutral regardless of the surrounding theme so the footage is judged against a consistent stage.
+All seven share the same type system: Familjen Grotesk for interface text, DM Mono for data, Instrument Serif for display. The monitor stays dark and neutral regardless of the surrounding theme so the footage is judged against a consistent stage.
 
 ## Making a theme
 
@@ -118,7 +119,7 @@ Removing the active theme returns you to Cutting Desk. Removing an inactive them
 
 ## Note on the word marketplace
 
-The Marketplace is a local library, not a hosted store. It ships with six themes and shows the themes on this machine. Sharing happens through JSON, by download or clipboard; there is no browse-and-install catalogue on the network.
+The Marketplace is a local library, not a hosted store. It ships with seven themes and shows the themes on this machine. Sharing happens through JSON, by download or clipboard; there is no browse-and-install catalogue on the network.
 
 ---
 

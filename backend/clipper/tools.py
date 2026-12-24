@@ -71,7 +71,28 @@ TOOLS: dict[str, Tool] = {
         provides=("whisper-cli.exe",),
         patterns=("whisper-cli.exe", "*.dll"),
     ),
+    "llama": Tool(
+        id="llama",
+        label="llama-server",
+        version="b13681",
+        url="https://github.com/ggml-org/llama.cpp/releases/download/b13681/llama-b13681-bin-win-cpu-x64.zip",
+        sha256="786bab26212902096b83a302f2cc6b80e45ebde00129965084f0624902338d33",
+        size=27_768_959,
+        license="MIT",
+        homepage="https://github.com/ggml-org/llama.cpp",
+        provides=("llama-server.exe",),
+        patterns=("llama-server.exe", "llama-cli.exe", "*.dll"),
+    ),
 }
+
+
+def bundled_dir() -> Path | None:
+    """Programs shipped inside the desktop installer, when there are any."""
+    raw = os.environ.get("CLIPPER_BUNDLED_TOOLS", "").strip()
+    if not raw:
+        return None
+    path = Path(raw)
+    return path if path.is_dir() else None
 
 
 def find(tool_id: str) -> Tool | None:
@@ -83,6 +104,12 @@ def automatic_install_supported() -> bool:
     return os.name == "nt" and struct.calcsize("P") == 8
 
 
+def resolve(tool_id: str) -> str:
+    """The path the pipeline will actually use for a tool, or an empty string."""
+    tool = TOOLS.get(tool_id)
+    return _resolve(tool) if tool else ""
+
+
 def _resolve(tool: Tool) -> str:
     """The path the pipeline will actually use, or an empty string."""
     from .config import SETTINGS
@@ -91,21 +118,32 @@ def _resolve(tool: Tool) -> str:
     if configured and Path(configured).exists():
         return configured
     directory = tools_dir()
+    bundled = bundled_dir()
     for name in tool.provides:
         if (directory / name).exists():
             return str(directory / name)
+        if bundled is not None and (bundled / name).exists():
+            return str(bundled / name)
     if tool.id == "whisper":
         from . import hardware
 
-        return hardware.find_whisper_cli([directory])
+        return hardware.find_whisper_cli([directory] + ([bundled] if bundled else []))
+    if bundled is not None:
+        for name in tool.provides:
+            if (bundled / name).exists():
+                return str(bundled / name)
     return shutil.which(tool.provides[0]) or ""
 
 
 def _installed(tool: Tool) -> bool:
-    if tool.id == "whisper":
-        return bool(_resolve(tool))
+    if tool.id in ("whisper", "llama"):
+        return bool(resolve(tool.id))
+    bundled = bundled_dir()
     return all(
-        (tools_dir() / name).exists() or shutil.which(name) for name in tool.provides
+        (tools_dir() / name).exists()
+        or (bundled is not None and (bundled / name).exists())
+        or shutil.which(name)
+        for name in tool.provides
     )
 
 
@@ -116,6 +154,7 @@ def status() -> dict:
     return {
         "bin_dir": str(directory),
         "automatic": automatic,
+        "bundled": bundled_dir() is not None,
         "platform": f"{platform.system()} {platform.machine()}".strip(),
         "tools": [
             {
@@ -126,7 +165,7 @@ def status() -> dict:
                 "license": tool.license,
                 "homepage": tool.homepage,
                 "installed": _installed(tool),
-                "path": _resolve(tool),
+                "path": resolve(tool.id),
             }
             for tool in TOOLS.values()
         ],
@@ -141,8 +180,8 @@ def _check_platform() -> None:
         )
 
 
-def _check_space(tool: Tool) -> None:
-    directory = tools_dir()
+def _check_space(tool: Tool, directory: Path | None = None) -> None:
+    directory = directory or tools_dir()
     directory.mkdir(parents=True, exist_ok=True)
     needed = int(tool.size * 2.5) + 50_000_000
     free = shutil.disk_usage(directory).free
@@ -226,14 +265,19 @@ def _extract(archive: Path, tool: Tool, destination: Path) -> list[str]:
     return written
 
 
-def install(tool_id: str, progress=None) -> dict:
-    """Download, verify and unpack one tool. Returns the fresh status."""
+def install(tool_id: str, progress=None, destination: Path | None = None) -> dict:
+    """Download, verify and unpack one tool. Returns the fresh status.
+
+    ``destination`` is for the release build: it unpacks into a folder that the
+    installer ships, instead of this machine's data folder.
+    """
     tool = TOOLS.get(tool_id)
     if tool is None:
         raise KeyError(tool_id)
-    _check_platform()
-    _check_space(tool)
-    directory = tools_dir()
+    if destination is None:
+        _check_platform()
+    directory = Path(destination).resolve() if destination is not None else tools_dir()
+    _check_space(tool, directory)
     report = progress or (lambda *_: None)
     part = directory / f".{tool.id}.download"
     report("download", 0.0, f"{tool.label} {tool.version}")
@@ -264,12 +308,13 @@ def install(tool_id: str, progress=None) -> dict:
     if missing:
         absent = ", ".join(missing)
         raise RuntimeError(f"The {tool.label} archive did not contain {absent}.")
-    ensure_tools_on_path()
+    if destination is None:
+        ensure_tools_on_path()
     report("done", 1.0, f"{tool.label} installed")
     return {
         "tool": tool.id,
         "version": tool.version,
         "files": written,
-        "status": status(),
+        "status": status() if destination is None else {},
     }
 

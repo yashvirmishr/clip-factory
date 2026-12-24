@@ -6,11 +6,12 @@ import { Icon, type IconName } from './Icon'
  * screen; within an area, tabs only switch the content of one pane. Keeping
  * that rule is what stops the three identical tab strips from coming back.
  */
-export type Area = 'library' | 'clips' | 'publish'
+export type Area = 'library' | 'clips' | 'editor' | 'publish'
 
 const AREAS: Array<{ id: Area; label: string; icon: IconName; hint: string }> = [
   { id: 'library', label: 'Library', icon: 'folder', hint: 'Sources, ingest and analysis (Ctrl 1)' },
   { id: 'clips', label: 'Clips', icon: 'film', hint: 'Clip list, monitor and inspector (Ctrl 2)' },
+  { id: 'editor', label: 'Editor', icon: 'scissors', hint: 'FilmCraft editing suite (Ctrl 4)' },
   { id: 'publish', label: 'Publish', icon: 'upload', hint: 'Uploads, accounts and performance (Ctrl 3)' },
 ]
 

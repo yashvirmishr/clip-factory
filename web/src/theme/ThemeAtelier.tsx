@@ -642,10 +642,10 @@ export function ThemeAtelier({
                 {confirmDelete ? (
                   <span className="studio-confirm">
                     <span>Delete this theme?</span>
-                    <button type="button" className="btn ghost" onClick={() => setConfirmDelete(false)}>
+                    <button type="button" className="btn ghost sm" onClick={() => setConfirmDelete(false)}>
                       Keep
                     </button>
-                    <button type="button" className="btn danger" onClick={deleteDraft}>
+                    <button type="button" className="btn danger sm" onClick={deleteDraft}>
                       Delete
                     </button>
                   </span>

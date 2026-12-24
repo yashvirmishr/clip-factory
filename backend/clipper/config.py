@@ -116,6 +116,10 @@ class GateConfig:
     duration_max_s: float = 95.0
     max_overlap_ratio: float = 0.20
     dedupe_cosine: float = 0.92
+    # A reel should not come from one hot streak: this many picks per segment
+    # are chosen first, then the rest of the slots take the best overflow.
+    segment_s: float = 300.0
+    max_per_segment: int = 2
     hook_window_s: float = 3.0
     stream_warmup_s: float = 90.0
     # Deprecated: kept so an older config.json still loads. The hallucination

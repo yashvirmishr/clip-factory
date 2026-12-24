@@ -12,6 +12,7 @@
 - [The Workspace](The-Workspace.md)
 - [Reviewing Clips](Reviewing-Clips.md)
 - [Rendering and Export](Rendering-and-Export.md)
+- [The Editor](The-Editor.md)
 - [Subtitles](Subtitles.md)
 - [Publishing](Publishing.md)
 - [Learning from your posts](Learning.md)

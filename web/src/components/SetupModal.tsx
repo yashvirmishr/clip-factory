@@ -4,6 +4,8 @@ import { Modal } from '../workspace/Modal'
 import { Spinner } from '../workspace/ui'
 import { RunnerSetting } from '../tour/RunnerSetting'
 import { ModelList } from './ModelList'
+import { SetupAll } from './SetupAll'
+import { StoragePanel } from './StoragePanel'
 import { ToolList } from './ToolList'
 
 interface Props {
@@ -47,6 +49,17 @@ export function SetupModal({ hardware, error, onClose, onRefresh }: Props) {
         </div>
       ) : (
         <div className="setup">
+          <section className="setup-section">
+            <header className="section-head">
+              <div>
+                <span className="label">One-click setup</span>
+                <h3>Install everything needed</h3>
+              </div>
+              <span className="field-hint">Programs, speech and scoring models, FilmCraft</span>
+            </header>
+            <SetupAll onRefresh={onRefresh} />
+          </section>
+
           <section className="tier">
             <div className="tier-stamp" aria-hidden="true">
               <Icon name="check" size={18} />
@@ -132,9 +145,9 @@ export function SetupModal({ hardware, error, onClose, onRefresh }: Props) {
             <header className="section-head">
               <div>
                 <span className="label">Programs</span>
-                <h3>ffmpeg · whisper.cpp</h3>
+                <h3>ffmpeg · whisper.cpp · llama-server</h3>
               </div>
-              <span className="field-hint">Needed to cut and transcribe</span>
+              <span className="field-hint">Needed to cut, transcribe and score</span>
             </header>
             <ToolList />
           </section>
@@ -147,6 +160,17 @@ export function SetupModal({ hardware, error, onClose, onRefresh }: Props) {
               </div>
             </header>
             <RunnerSetting />
+          </section>
+
+          <section className="setup-section">
+            <header className="section-head">
+              <div>
+                <span className="label">Storage</span>
+                <h3>What is on disk</h3>
+              </div>
+              <span className="field-hint">Originals and models are never touched</span>
+            </header>
+            <StoragePanel />
           </section>
 
           {hardware.advice.notes.length ? (

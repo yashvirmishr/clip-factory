@@ -54,7 +54,7 @@ def clean_db():
         for table in (
             "suggestions", "personal_models", "post_metrics", "posts", "publish_jobs",
             "account_snapshots", "accounts", "decisions", "hook_edits", "clip_edits",
-            "analyses", "sources", "state",
+            "analyses", "sources", "state", "jobs",
         ):
             conn.execute(f"DELETE FROM {table}")
     yield
@@ -62,6 +62,6 @@ def clean_db():
         for table in (
             "suggestions", "personal_models", "post_metrics", "posts", "publish_jobs",
             "account_snapshots", "accounts", "decisions", "hook_edits", "clip_edits",
-            "analyses", "sources", "state",
+            "analyses", "sources", "state", "jobs",
         ):
             conn.execute(f"DELETE FROM {table}")

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { api } from '../api'
+import type { UpdateInfo } from '../types'
 import { Modal } from './Modal'
 import { Icon } from './Icon'
 
@@ -47,6 +48,25 @@ export function AboutDialog({
 }) {
   const [diagnostics, setDiagnostics] = useState<'idle' | 'copying' | 'copied' | 'error'>('idle')
   const [report, setReport] = useState<string | null>(null)
+  const [update, setUpdate] = useState<UpdateInfo | null>(null)
+  const [checking, setChecking] = useState(false)
+
+  const checkUpdates = async () => {
+    setChecking(true)
+    try {
+      setUpdate(await api.checkUpdates())
+    } catch (failure) {
+      setUpdate({
+        current: version,
+        latest: '',
+        available: false,
+        url: '',
+        error: (failure as Error).message,
+      })
+    } finally {
+      setChecking(false)
+    }
+  }
 
   const copyDiagnostics = async () => {
     setDiagnostics('copying')
@@ -67,7 +87,8 @@ export function AboutDialog({
       title="Clip Factory"
       eyebrow="About"
       onClose={onClose}
-      width={560}
+      width={660}
+      className="about-modal"
       footer={
         <>
           <button type="button" className="btn ghost" onClick={onOpenShortcuts}>
@@ -83,6 +104,25 @@ export function AboutDialog({
           >
             <Icon name="copy" size={14} />
             {diagnostics === 'copied' ? 'Copied' : diagnostics === 'error' ? 'Copy failed' : 'Copy diagnostics'}
+          </button>
+          <a
+            className="btn ghost"
+            href={api.supportBundleUrl()}
+            download="clip-factory-support.zip"
+            title="A zip with diagnostics, recent jobs and the app log"
+          >
+            <Icon name="download" size={14} />
+            Support bundle
+          </a>
+          <button
+            type="button"
+            className="btn ghost"
+            onClick={() => void checkUpdates()}
+            disabled={checking}
+            title="Ask GitHub for the latest release"
+          >
+            <Icon name="refresh" size={14} />
+            {checking ? 'Checking…' : 'Check for updates'}
           </button>
           <span className="dialog-note">Version {version}</span>
         </>
@@ -116,6 +156,23 @@ export function AboutDialog({
         The only model is the one you install. Until then the deterministic stub scorer is labelled
         everywhere it surfaces.
       </p>
+      {update ? (
+        <p className="update-line" data-tone={update.available ? 'ok' : update.error ? 'bad' : 'muted'}>
+          <Icon name={update.available ? 'download' : update.error ? 'alert' : 'check'} size={13} />
+          {update.error ? (
+            update.error
+          ) : update.available ? (
+            <>
+              Version {update.latest} is available.{' '}
+              <a href={update.url} target="_blank" rel="noreferrer">
+                Open the release page
+              </a>
+            </>
+          ) : (
+            `You are on the latest version (${update.current}).`
+          )}
+        </p>
+      ) : null}
       {report && diagnostics === 'error' ? (
         <div className="diagnostics-fallback">
           <p className="warn-line">

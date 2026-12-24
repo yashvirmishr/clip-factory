@@ -6,7 +6,7 @@ YouTube has native scheduled publishing. X, TikTok and Instagram use the same du
 
 ## What you need
 
-1. A rendered clip — publishing uploads the finished MP4, never the source. Render it in **Output → Render** first.
+1. A rendered clip — publishing uploads the finished MP4, never the source. Render it on the **Render** step first.
 2. A developer app for the platform you want. Publishing ships no client credentials.
 3. A platform account that can publish: a YouTube channel, an X account, a TikTok account, or an Instagram **professional** account.
 4. An operating-system credential store. Tokens go to Windows Credential Manager, macOS Keychain or Secret Service through `keyring`. If the store is unavailable, the Accounts tab says so and connecting stays off rather than writing tokens to disk.
@@ -55,7 +55,7 @@ Meta app review is required before accounts outside the app's testers can publis
 
 ## Connecting
 
-Open **Publish → Accounts**, choose a destination, paste the client ID and secret (TikTok calls the ID a **client key**; Instagram calls it an **app ID**), and press **Connect**. The tab shows the callback URL with a copy button: it follows the origin serving the page, so a backend running on another port needs that URL registered with the provider as well. The consent page opens in a browser tab. Approving it lands on the loopback callback, stores the account and shows a confirmation page. Return to Clip Factory; the Accounts tab refreshes when the window regains focus.
+The **Publish** step in the guided flow lists connected accounts and the recent upload queue under the upload panel; **Manage accounts** jumps to the full workspace. Open **Publish → Accounts** there, choose a destination, paste the client ID and secret (TikTok calls the ID a **client key**; Instagram calls it an **app ID**), and press **Connect**. The tab shows the callback URL with a copy button: it follows the origin serving the page, so a backend running on another port needs that URL registered with the provider as well. The consent page opens in a browser tab. Approving it lands on the loopback callback, stores the account and shows a confirmation page. Return to Clip Factory; the Accounts tab refreshes when the window regains focus.
 
 The client secret and token bundle are stored in the credential store, not in SQLite or the config file. A code expires after ten minutes. **Disconnect** revokes the token where the provider supports revocation and removes the local account. TikTok and Instagram tokens refresh through their own token endpoints; Instagram's 60-day token is refreshed proactively rather than after it stops working.
 

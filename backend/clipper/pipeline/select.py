@@ -3,6 +3,12 @@
 Overlap and dedupe are *selection* concerns, not window concerns - a window is
 not bad because a better one covered it, so these failures are recorded on the
 candidate as warnings rather than blanket-blocking it.
+
+Segment balance is the third rule: when the candidates span more than one
+five-minute region, picks are first drawn at most ``max_per_segment`` from each
+region. Remaining slots then take the best overflow, so a long stream with one
+hot opening spreads across the rest of the tape instead of filling the reel
+from the same ten minutes.
 """
 
 from __future__ import annotations
@@ -20,6 +26,57 @@ def _overlap_ratio(a: ClipCandidate, b: ClipCandidate) -> float:
     return inter / shorter if shorter > 0 else 0.0
 
 
+def _segment(candidate: ClipCandidate, cfg: GateConfig) -> int:
+    if cfg.segment_s <= 0:
+        return 0
+    return int(candidate.start // cfg.segment_s)
+
+
+def _rejection(
+    candidate: ClipCandidate,
+    selected: list[ClipCandidate],
+    vectors: dict[str, np.ndarray],
+    cfg: GateConfig,
+    segments: dict[int, int] | None = None,
+) -> GateResult | None:
+    conflict = next(
+        (s for s in selected if _overlap_ratio(candidate, s) > cfg.max_overlap_ratio),
+        None,
+    )
+    if conflict is not None:
+        return GateResult(
+            id="no_overlap",
+            passed=False,
+            severity="warn",
+            detail=f"overlaps rank {conflict.rank}",
+        )
+    duplicate = next(
+        (
+            s
+            for s in selected
+            if cosine(vectors[candidate.id], vectors[s.id]) >= cfg.dedupe_cosine
+        ),
+        None,
+    )
+    if duplicate is not None:
+        return GateResult(
+            id="not_duplicate",
+            passed=False,
+            severity="warn",
+            detail=f"near-duplicate of rank {duplicate.rank}",
+        )
+    if segments is not None and cfg.max_per_segment > 0:
+        bucket = _segment(candidate, cfg)
+        if segments.get(bucket, 0) >= cfg.max_per_segment:
+            return GateResult(
+                id="segment_balance",
+                passed=False,
+                severity="warn",
+                detail=f"segment {bucket + 1} already has {cfg.max_per_segment} picks",
+            )
+    return None
+
+
 def select_clips(
     candidates: list[ClipCandidate],
     cfg: GateConfig,
@@ -33,7 +90,48 @@ def select_clips(
     selected: list[ClipCandidate] = []
     dropped: list[ClipCandidate] = []
 
-    for candidate in viable:
+    # Segment balance only means something when the tape has several regions;
+    # on a short source every candidate shares one bucket and the cap would
+    # just defer the same picks to the overflow pass.
+    segments_present = {_segment(c, cfg) for c in viable}
+    balanced = cfg.max_per_segment > 0 and len(segments_present) > 1
+    counts: dict[int, int] = {}
+
+    def take(candidate: ClipCandidate) -> None:
+        selected.append(
+            candidate.model_copy(
+                update={
+                    "rank": len(selected) + 1,
+                    "gates": candidate.gates
+                    + [
+                        GateResult(id="no_overlap", passed=True),
+                        GateResult(id="not_duplicate", passed=True),
+                    ],
+                }
+            )
+        )
+        bucket = _segment(candidate, cfg)
+        counts[bucket] = counts.get(bucket, 0) + 1
+
+    def balanced_pass() -> list[ClipCandidate]:
+        overflow: list[ClipCandidate] = []
+        for candidate in viable:
+            if len(selected) >= limit:
+                overflow.append(candidate)
+                continue
+            reason = _rejection(candidate, selected, vectors, cfg, counts if balanced else None)
+            if reason is None:
+                take(candidate)
+            elif reason.id == "segment_balance":
+                overflow.append(candidate)
+            else:
+                dropped.append(candidate.model_copy(update={"blocked": True, "gates": candidate.gates + [reason]}))
+        return overflow
+
+    remaining = balanced_pass()
+    # Overflow fills the rest of the reel in score order, ignoring the segment
+    # cap but never overlap or near-duplicate.
+    for candidate in remaining:
         if len(selected) >= limit:
             dropped.append(
                 candidate.model_copy(
@@ -45,66 +143,11 @@ def select_clips(
                 )
             )
             continue
-
-        conflict = next(
-            (s for s in selected if _overlap_ratio(candidate, s) > cfg.max_overlap_ratio),
-            None,
-        )
-        if conflict is not None:
-            dropped.append(
-                candidate.model_copy(
-                    update={
-                        "blocked": True,
-                        "gates": candidate.gates
-                        + [
-                            GateResult(
-                                id="no_overlap",
-                                passed=False,
-                                severity="warn",
-                                detail=f"overlaps rank {conflict.rank}",
-                            )
-                        ],
-                    }
-                )
-            )
+        reason = _rejection(candidate, selected, vectors, cfg, None)
+        if reason is not None:
+            dropped.append(candidate.model_copy(update={"blocked": True, "gates": candidate.gates + [reason]}))
             continue
-
-        duplicate = next(
-            (
-                s
-                for s in selected
-                if cosine(vectors[candidate.id], vectors[s.id]) >= cfg.dedupe_cosine
-            ),
-            None,
-        )
-        if duplicate is not None:
-            dropped.append(
-                candidate.model_copy(
-                    update={
-                        "blocked": True,
-                        "gates": candidate.gates
-                        + [
-                            GateResult(
-                                id="not_duplicate",
-                                passed=False,
-                                severity="warn",
-                                detail=f"near-duplicate of rank {duplicate.rank}",
-                            )
-                        ],
-                    }
-                )
-            )
-            continue
-
-        selected.append(
-            candidate.model_copy(
-                update={
-                    "rank": len(selected) + 1,
-                    "gates": candidate.gates
-                    + [GateResult(id="no_overlap", passed=True), GateResult(id="not_duplicate", passed=True)],
-                }
-            )
-        )
+        take(candidate)
 
     return selected, dropped
 

@@ -14,11 +14,10 @@ interface TabsProps {
   value: string
   onChange: (id: string) => void
   ariaLabel: string
-  variant?: 'workspace' | 'panel'
   idPrefix: string
 }
 
-export function Tabs({ items, value, onChange, ariaLabel, variant = 'workspace', idPrefix }: TabsProps) {
+export function Tabs({ items, value, onChange, ariaLabel, idPrefix }: TabsProps) {
   const refs = useRef<Array<HTMLButtonElement | null>>([])
 
   const move = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
@@ -34,7 +33,7 @@ export function Tabs({ items, value, onChange, ariaLabel, variant = 'workspace',
   }
 
   return (
-    <div className={`tabs tabs-${variant}`} role="tablist" aria-label={ariaLabel}>
+    <div className="tabs" role="tablist" aria-label={ariaLabel}>
       {items.map((item, index) => {
         const selected = item.id === value
         return (

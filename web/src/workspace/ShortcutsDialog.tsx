@@ -5,7 +5,7 @@ const GROUPS: Array<{ title: string; rows: Array<[string, string[]]> }> = [
     title: 'Areas',
     rows: [
       ['Command palette', ['Ctrl', 'K']],
-      ['Library / Clips / Publish', ['Ctrl', '1', '2', '3']],
+      ['Library / Clips / Editor / Publish', ['Ctrl', '1', '2', '4', '3']],
       ['Clips / Monitor / Timeline', ['1', '2', '3']],
       ['Toggle inspector', ['Ctrl', 'B']],
       ['Keyboard shortcuts', ['?']],
@@ -19,6 +19,8 @@ const GROUPS: Array<{ title: string; rows: Array<[string, string[]]> }> = [
       ['Reject selected clip', ['X']],
       ['Render selected clip', ['R']],
       ['Dismiss rejection bar', ['Esc']],
+      ['Undo last verdict', ['Ctrl', 'Z']],
+      ['Redo verdict', ['Ctrl', 'Shift', 'Z']],
     ],
   },
   {

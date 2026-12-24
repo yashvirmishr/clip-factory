@@ -22,6 +22,7 @@ from .domain import (
     AnalysisResult,
     ClipCandidate,
     GateResult,
+    LLMJudgement,
     SourceInfo,
     WindowFeatures,
     clip_id,
@@ -495,13 +496,24 @@ def _transcribe(
     if isinstance(backend, StubASR):
         result = backend.transcribe(duration=duration)
     else:
-        result = (
-            backend.transcribe(wav, artifacts_for(source.id), on_chunk=on_chunk)
-            if hasattr(backend, "build_command")
-            else backend.transcribe()
-        )
+        if hasattr(backend, "build_command"):
+            try:
+                wav_size = wav.stat().st_size
+            except OSError:
+                wav_size = 0
+            result = backend.transcribe(
+                wav,
+                artifacts_for(source.id),
+                on_chunk=on_chunk,
+                resume_key=stable_id(cache.name, wav_size),
+            )
+        else:
+            result = backend.transcribe()
 
-    cache.write_text(
+    # Write through a temp file so a crash cannot leave a half-written cache
+    # that a later run would read as a complete transcript.
+    temp_cache = cache.with_name(cache.name + ".tmp")
+    temp_cache.write_text(
         json.dumps(
             {
                 "asr_backend": result.backend,
@@ -514,6 +526,7 @@ def _transcribe(
         ),
         "utf-8",
     )
+    os.replace(temp_cache, cache)
     progress("transcribe", span_end, f"{len(result.utterances)} utterances", facts)
     return result.utterances, result.backend, result.language or normalise(language)
 
@@ -547,44 +560,94 @@ def build_shortlist(candidates: list[ClipCandidate], budget: int) -> list[ClipCa
     return picked
 
 
-def analyze(
+ANALYSIS_CHECKPOINT = "analysis-checkpoint.json"
+
+
+def _file_stamp(value: str | Path | None) -> str:
+    if not value:
+        return "none"
+    path = Path(value)
+    try:
+        stat = path.stat()
+        return f"{path.name}:{stat.st_size}:{int(stat.st_mtime)}"
+    except OSError:
+        return f"{path.name}:missing"
+
+
+def _analysis_signature(
     source: SourceInfo,
     *,
-    subtitle_path: str | Path | None = None,
-    chat_path: str | Path | None = None,
-    limit: int = 10,
-    progress: Progress | None = None,
-    force: bool = False,
-    language: str = "auto",
-    translate: bool = False,
-) -> AnalysisResult:
-    progress = progress or _noop
+    language: str,
+    translate: bool,
+    subtitle_path: str | Path | None,
+    chat_path: str | Path | None,
+    limit: int,
+) -> str:
+    """Identity of a run's inputs; a checkpoint is reused only when it matches."""
+    from .llm.prompts import SYSTEM_PROMPT
+
+    return stable_id(
+        "analysis-checkpoint-v1",
+        source.id,
+        f"{float(source.duration):.3f}",
+        int(source.size_bytes or 0),
+        language,
+        bool(translate),
+        int(limit),
+        _file_stamp(subtitle_path),
+        _file_stamp(chat_path),
+        Path(SETTINGS.whisper_model_path or "").name,
+        Path(SETTINGS.vad_model_path or "").name,
+        Path(SETTINGS.llm_model_path or "").name,
+        stable_id(SYSTEM_PROMPT),
+        policy.active().version,
+    )
+
+
+def _write_checkpoint(path: Path, payload: dict) -> None:
+    """Best-effort atomic checkpoint write."""
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temp = path.with_name(path.name + ".tmp")
+        temp.write_text(json.dumps(payload, ensure_ascii=False), "utf-8")
+        os.replace(temp, path)
+    except OSError:
+        pass
+
+
+def _read_analysis_checkpoint(path: Path, signature: str) -> dict | None:
+    try:
+        payload = json.loads(path.read_text("utf-8"))
+    except (OSError, ValueError):
+        return None
+    if payload.get("version") != 1 or payload.get("signature") != signature:
+        return None
+    if not payload.get("scored"):
+        return None
+    try:
+        for item in payload["scored"]:
+            ClipCandidate.model_validate(item)
+        for item in (payload.get("judgements") or {}).values():
+            LLMJudgement.model_validate(item)
+    except Exception:  # noqa: BLE001 - an incompatible checkpoint just means a fresh run
+        return None
+    return payload
+
+
+def _prepare_analysis(
+    source: SourceInfo,
+    *,
+    subtitle_path: str | Path | None,
+    chat_path: Path,
+    language: str,
+    translate: bool,
+    progress: Progress,
+    report: Callable[[str, float, str], None],
+    note: Callable[[str], None],
+    facts: list[str],
+) -> tuple[list[ClipCandidate], str, str, list[str], float]:
+    """Run audio -> transcript -> windows -> signals -> gates."""
     warnings: list[str] = []
-    started_at = time.perf_counter()
-    # Everything the run has actually learned about this video, newest last. A
-    # progress bar can only say how far along a stage is; these are the facts a
-    # person wants while waiting (how many words, how many moments, how many
-    # survived the gates), and they are free to collect - all of it is already
-    # computed below.
-    facts: list[str] = []
-    latest = {"stage": "", "pct": 0.0, "detail": ""}
-
-    def report(stage: str, pct: float, detail: str = "") -> None:
-        """Every progress call goes through here so a fact can be attached."""
-        latest.update(stage=stage, pct=pct, detail=detail)
-        progress(stage, pct, detail, facts)
-
-    def note(line: str) -> None:
-        """Record a fact and push it out immediately, without moving the bar."""
-        facts.append(line)
-        report(latest["stage"], latest["pct"], latest["detail"])
-
-    if not force:
-        cached = db.get_analysis(source.id)
-        if cached is not None:
-            progress("cached", 1.0, "using cached analysis")
-            return cached
-
     wav, peaks_path = ensure_audio_artifacts(source, progress)
 
     report("audio", 0.065, "computing energy / flux / zcr")
@@ -631,21 +694,8 @@ def analyze(
             report("windows", 0.80, f"snapped to {len(cuts)} scene cuts")
     if not windows:
         warnings.append("No speech found above the window threshold.")
-        empty = AnalysisResult(
-            source=source,
-            candidates=[],
-            asr_backend=asr_backend,
-            llm_backend="none",
-            policy_version=policy.active().version,
-            duration_s=0.0,
-            language=normalise(detected_language or language),
-            warnings=warnings,
-        )
-        db.save_analysis(empty)
-        return empty
+        return [], asr_backend, detected_language, warnings, 0.0
 
-    if chat_path is None:
-        chat_path = chat_path_for(source)
     chat = load_chat_rate(chat_path, source.duration)
     available = {"audio", "excitement", "speech", "hook_lexicon"}
     if chat is not None:
@@ -703,6 +753,106 @@ def analyze(
         candidate.blocked = any(not g.passed and g.severity == "block" for g in gates)
     passed_gates = sum(1 for c in scored if not c.blocked)
     note(f"{passed_gates:,} of {len(scored):,} survived the gates")
+    return scored, asr_backend, detected_language, warnings, float(analysis.duration)
+
+
+def analyze(
+    source: SourceInfo,
+    *,
+    subtitle_path: str | Path | None = None,
+    chat_path: str | Path | None = None,
+    limit: int = 10,
+    progress: Progress | None = None,
+    force: bool = False,
+    language: str = "auto",
+    translate: bool = False,
+) -> AnalysisResult:
+    progress = progress or _noop
+    warnings: list[str] = []
+    started_at = time.perf_counter()
+    # Everything the run has actually learned about this video, newest last. A
+    # progress bar can only say how far along a stage is; these are the facts a
+    # person wants while waiting (how many words, how many moments, how many
+    # survived the gates), and they are free to collect - all of it is already
+    # computed below.
+    facts: list[str] = []
+    latest = {"stage": "", "pct": 0.0, "detail": ""}
+
+    def report(stage: str, pct: float, detail: str = "") -> None:
+        """Every progress call goes through here so a fact can be attached."""
+        latest.update(stage=stage, pct=pct, detail=detail)
+        progress(stage, pct, detail, facts)
+
+    def note(line: str) -> None:
+        """Record a fact and push it out immediately, without moving the bar."""
+        facts.append(line)
+        report(latest["stage"], latest["pct"], latest["detail"])
+
+    if not force:
+        cached = db.get_analysis(source.id)
+        if cached is not None:
+            progress("cached", 1.0, "using cached analysis")
+            return cached
+
+    effective_chat_path = Path(chat_path) if chat_path is not None else chat_path_for(source)
+    signature = _analysis_signature(
+        source,
+        language=language,
+        translate=translate,
+        subtitle_path=subtitle_path,
+        chat_path=effective_chat_path,
+        limit=limit,
+    )
+    checkpoint_path = artifacts_for(source.id) / ANALYSIS_CHECKPOINT
+    saved = _read_analysis_checkpoint(checkpoint_path, signature)
+    judgements: dict[str, dict] = {}
+    if saved is not None:
+        scored = [ClipCandidate.model_validate(item) for item in saved["scored"]]
+        asr_backend = str(saved.get("asr_backend") or "unknown")
+        detected_language = str(saved.get("language") or language)
+        warnings = list(saved.get("warnings") or [])
+        duration_value = float(saved.get("duration_s") or 0.0)
+        judgements = dict(saved.get("judgements") or {})
+        report("score", 0.88, f"resuming from checkpoint ({len(scored)} moments prepared)")
+        note(f"resumed from checkpoint: {len(scored):,} moments already prepared")
+    else:
+        scored, asr_backend, detected_language, warnings, duration_value = _prepare_analysis(
+            source,
+            subtitle_path=subtitle_path,
+            chat_path=effective_chat_path,
+            language=language,
+            translate=translate,
+            progress=progress,
+            report=report,
+            note=note,
+            facts=facts,
+        )
+        if not scored:
+            empty = AnalysisResult(
+                source=source,
+                candidates=[],
+                asr_backend=asr_backend,
+                llm_backend="none",
+                policy_version=policy.active().version,
+                duration_s=0.0,
+                language=normalise(detected_language or language),
+                warnings=warnings,
+            )
+            db.save_analysis(empty)
+            return empty
+        _write_checkpoint(
+            checkpoint_path,
+            {
+                "version": 1,
+                "signature": signature,
+                "scored": [c.model_dump(mode="json") for c in scored],
+                "warnings": warnings,
+                "asr_backend": asr_backend,
+                "language": detected_language,
+                "duration_s": duration_value,
+                "judgements": {},
+            },
+        )
 
     # ---- LLM scoring on a diverse shortlist only -----------------------
     # Spend the prompt budget on distinct moments, and let selection draw only
@@ -713,6 +863,9 @@ def analyze(
     shortlist = build_shortlist(scored, max(12, limit * 3))
     shortlisted_ids = {c.id for c in shortlist}
     note(f"judging the top {len(shortlist)} distinct moments")
+    reused = sum(1 for c in shortlist if c.id in judgements)
+    if reused:
+        note(f"reused {reused} saved judgements from the checkpoint")
 
     for candidate in scored:
         if candidate.id not in shortlisted_ids:
@@ -727,6 +880,15 @@ def analyze(
             candidate.blocked = True
 
     for index, candidate in enumerate(shortlist):
+        stored = judgements.get(candidate.id)
+        if stored is not None:
+            judgement = LLMJudgement.model_validate(stored)
+            candidate.llm = judgement
+            candidate.final = blend_with_llm(
+                candidate.fused, judgement.score,
+                SETTINGS.blend.signal_weight, SETTINGS.blend.llm_weight,
+            )
+            continue
         exemplars = LEARNER.exemplars(candidate.text)
         judgement = scorer.score(
             candidate.text, candidate.start, candidate.end,
@@ -736,6 +898,20 @@ def analyze(
         candidate.final = blend_with_llm(
             candidate.fused, judgement.score,
             SETTINGS.blend.signal_weight, SETTINGS.blend.llm_weight,
+        )
+        judgements[candidate.id] = judgement.model_dump(mode="json")
+        _write_checkpoint(
+            checkpoint_path,
+            {
+                "version": 1,
+                "signature": signature,
+                "scored": [c.model_dump(mode="json") for c in scored],
+                "warnings": warnings,
+                "asr_backend": asr_backend,
+                "language": detected_language,
+                "duration_s": duration_value,
+                "judgements": judgements,
+            },
         )
         if index % 4 == 0:
             report("score", 0.91 + 0.05 * (index / max(1, len(shortlist))), f"{index}/{len(shortlist)} windows")
@@ -789,7 +965,7 @@ def analyze(
         asr_backend=asr_backend,
         llm_backend=scorer.name,
         policy_version=policy.active().version,
-        duration_s=float(analysis.duration),
+        duration_s=duration_value,
         reel_quality=reel_quality(selected),
         language=normalise(detected_language or language),
         warnings=warnings,
@@ -798,6 +974,10 @@ def analyze(
     # with them. Hook overrides are text the user wrote and survive.
     db.clear_clip_edits(source.id, kind="captions")
     db.save_analysis(result)
+    try:
+        checkpoint_path.unlink(missing_ok=True)
+    except OSError:
+        pass
     # Feed the measured run back into the estimator. Without this the pre-flight
     # figure is frozen at whatever the machine looked like the day it was
     # calibrated, which on a laptop that changes power plan is not a good memory.
